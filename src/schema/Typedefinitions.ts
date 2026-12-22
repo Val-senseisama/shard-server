@@ -2068,4 +2068,73 @@ export default `#graphql
   extend type Query {
     getLeaderboard(scope: String, limit: Int): LeaderboardResponse!
   }
+
+  # ── Session checks and weekly review ──
+  type CheckQuestion {
+    id: ID!
+    checkId: ID!
+    goalTitle: String!
+    taskTitle: String!
+    q: String!
+    options: [String!]!
+  }
+  type SessionCheck {
+    id: ID!
+    """quiz (learning) or reflect (doing)"""
+    kind: String!
+    feedback: String!
+    nextStep: String
+    questions: [CheckQuestion!]!
+  }
+  type SessionCheckResponse {
+    success: Boolean!
+    message: String!
+    needsUpgrade: Boolean
+    check: SessionCheck
+  }
+  type AnswerQuestionResponse {
+    success: Boolean!
+    message: String!
+    correct: Boolean
+    """Index of the right option, revealed only after answering."""
+    answer: Int
+    why: String
+  }
+  type DueQuestions {
+    total: Int!
+    questions: [CheckQuestion!]!
+  }
+  type WeekGoal {
+    title: String!
+    done: Int!
+    missed: Int!
+  }
+  type WeeklyReview {
+    weekStart: String!
+    weekEnd: String!
+    done: Int!
+    missed: Int!
+    goals: [WeekGoal!]!
+    """What the user wants to do differently next week."""
+    change: String
+    """What they said a week earlier."""
+    lastChange: String
+    reading: String
+  }
+  type WeekReadingResponse {
+    success: Boolean!
+    message: String!
+    needsUpgrade: Boolean
+    reading: String
+  }
+  extend type Query {
+    getDueQuestions: DueQuestions!
+    getWeeklyReview: WeeklyReview!
+  }
+  extend type Mutation {
+    startSessionCheck(shardId: ID!, miniGoalId: ID!, taskIndex: Int!, note: String!): SessionCheckResponse!
+    answerQuestion(checkId: ID!, questionId: ID!, choice: Int!): AnswerQuestionResponse!
+    setWeeklyChange(change: String!): MessageResponse!
+    readMyWeek: WeekReadingResponse!
+  }
 `;

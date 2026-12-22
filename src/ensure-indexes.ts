@@ -44,13 +44,16 @@ import SubscriptionHistory from "./models/SubscriptionHistory.js";
 import Offering from "./models/Offering.js";
 import EmailQueue from "./models/EmailQueue.js";
 import SocialShare from "./models/SocialShare.js";
+import SessionCheck from "./models/SessionCheck.js";
+import WeeklyReview from "./models/WeeklyReview.js";
+import OtaRelease from "./models/OtaUpdate.js";
 
 const MODELS: mongoose.Model<any>[] = [
   User, Shard, MiniGoal, Chat, Message, Friendship,
   Notification, NotificationPreferences, SideQuest, Challenge, Team,
   Report, SupportFlag, AuditTrail, ErrorLog, AnalyticsEvent, Analytics,
   Achievement, Subscription, SubscriptionHistory, Offering, EmailQueue,
-  SocialShare,
+  SocialShare, SessionCheck, WeeklyReview, OtaRelease,
 ];
 
 const dryRun = process.argv.includes("--dry-run");

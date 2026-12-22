@@ -18,6 +18,7 @@ import QuestDraftResolvers from "./resolvers/QuestDraft.js";
 import CourseImportResolvers from "./resolvers/CourseImport.js";
 import TelemetryResolvers from "./resolvers/Telemetry.js";
 import LeaderboardResolvers from "./resolvers/Leaderboard.js";
+import SessionCheckResolvers from "./resolvers/SessionCheck.js";
 import { GraphQLScalarType, Kind } from "graphql";
 import { withErrorLogging } from "../Helpers/Helpers.js";
 
@@ -70,6 +71,7 @@ const allQueries: Record<string, Function> = {
     ...QuestAIResolvers.Query,
     ...TelemetryResolvers.Query,
     ...LeaderboardResolvers.Query,
+    ...SessionCheckResolvers.Query,
 };
 
 const allMutations: Record<string, Function> = {
@@ -93,6 +95,7 @@ const allMutations: Record<string, Function> = {
     ...QuestDraftResolvers.Mutation,
     ...CourseImportResolvers.Mutation,
     ...TelemetryResolvers.Mutation,
+    ...SessionCheckResolvers.Mutation,
 };
 
 export default {
