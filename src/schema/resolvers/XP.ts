@@ -11,7 +11,6 @@ import Friendship from "../../models/Friendship.js";
 import { cache, cacheKeys, cacheInvalidate } from "../../Helpers/Cache.js";
 import { ACHIEVEMENTS, ACHIEVEMENT_MAP, type UserStats } from "../../data/achievements.js";
 import { recordActivity, getStreak, xpMultiplierFor, repairStreak } from "../../Helpers/Streak.js";
-import { tierOf } from "../../Helpers/Entitlements.js";
 import { logEvent } from "../../Helpers/Telemetry.js";
 import { notify, notifyStreakProgress } from "../../Helpers/Notify.js";
 import { stampFirstMiniGoal } from "../../Helpers/Activation.js";
@@ -577,66 +576,32 @@ export default {
     },
 
     /**
-     * Restore a streak broken within the repair window. Pro only.
+     * Restore a streak broken within the repair window. Free for everyone.
      *
-     * The strongest retention save in the product and a natural paid moment: a
-     * user who just lost a 23-day streak is the most motivated buyer you will
-     * ever have.
+     * This was briefly Pro-only. It came back out because recovery is never a
+     * paid feature: charging at the moment someone slipped is the punishment the
+     * product promises not to hand out, and the store listing offers repair with
+     * no mention of Pro.
      *
-     * Freezes and repairs are deliberately DIFFERENT things, and this used to
-     * conflate them:
-     *
-     *   - A **freeze** is automatic forgiveness for one isolated missed day.
-     *     It stays free and is refilled weekly (CronJobs `weekly-freeze-grant`).
-     *     Nobody should have to pay because life happened on a Tuesday.
-     *   - A **repair** resurrects a streak that has actually broken — two or
-     *     more consecutive missed days, past what a freeze will cover.
-     *
-     * Letting a free user spend a freeze token on a repair meant the paid moment
-     * was purchasable with a currency we hand out every Monday, so the paywall
-     * only opened for users who had missed ~4 days in three weeks — i.e. exactly
-     * the users whose streak wasn't worth paying to save. The gate was real; the
-     * key was free.
+     * Freeze tokens are untouched: those cover single missed days automatically,
+     * a repair covers a streak that has actually broken. The limit on repairs is
+     * the window (`REPAIR_WINDOW_DAYS`), not a price.
      */
     async repairStreak(_, __, context) {
       if (!context.id) ThrowError("Please login to continue.");
 
-      const [userErr, user] = await catchError(
-        User.findById(context.id)
-          .select("subscriptionTier role trialStartedAt trialEndsAt firstQuestCompletedAt streakFreezeTokens")
-          .lean()
-      );
-      if (userErr || !user) return { success: false, message: "User not found." };
-
-      const isPro = tierOf(user as any) === "pro";
-
-      if (!isPro) {
-        return {
-          success: false,
-          // `needsUpgrade` is what the client keys off to open the paywall —
-          // without it this is a dead-end error message.
-          needsUpgrade: true,
-          message:
-            "Repairing a broken streak is a Pro feature. Your free streak freezes cover single missed days automatically.",
-        };
-      }
-
       const result = await repairStreak(context.id);
       if (!result.success) return result;
 
-      // Freeze tokens are untouched: they're the free mechanic, and spending
-      // one here would charge a Pro user for something their subscription
-      // already covers.
       await cacheInvalidate.user(context.id);
       SaveAuditTrail({
         userId: context.id,
         task: "Streak Repaired",
-        details: `Restored ${result.restored} day streak (pro)`,
+        details: `Restored ${result.restored} day streak`,
       });
       logEvent({
         name: "streak_repaired",
         userId: context.id,
-        tier: "pro",
         props: { restored: result.restored ?? 0 },
       });
 

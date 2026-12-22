@@ -41,6 +41,7 @@ export type NotifyKind =
   | "shard_invite"
   | "task_assigned"
   | "trial_ending"
+  | "partner_progress"
   // ── celebratory: earned, delivered promptly, lightly budgeted ──
   | "achievement"
   | "level_up"
@@ -60,7 +61,6 @@ export type NotifyKind =
   | "dormant_winback"
   | "empty_schedule"
   | "friend_overtook"
-  | "partner_progress"
   | "course_drift"
   | "shard_update";
 
@@ -88,6 +88,10 @@ const KINDS: Record<NotifyKind, KindSpec> = {
   shard_invite:        { priority: "transactional", prefKey: "shardInvites" },
   task_assigned:       { priority: "transactional", prefKey: "shardUpdates" },
   trial_ending:        { priority: "transactional" },
+  // Transactional, not retention: the owner asked for this person to be told.
+  // Under the retention cap of one a day, the partner's own morning nudge would
+  // silently swallow it. PartnerAlerts.ts limits it to one per run instead.
+  partner_progress:    { priority: "transactional", prefKey: "shardUpdates" },
 
   achievement:         { priority: "celebratory", prefKey: "achievements" },
   level_up:            { priority: "celebratory", prefKey: "achievements" },
@@ -107,7 +111,6 @@ const KINDS: Record<NotifyKind, KindSpec> = {
   dormant_winback:     { priority: "retention", prefKey: "questDeadlines" },
   empty_schedule:      { priority: "retention", prefKey: "questDeadlines" },
   friend_overtook:     { priority: "retention", prefKey: "shardUpdates" },
-  partner_progress:    { priority: "retention", prefKey: "shardUpdates" },
   course_drift:        { priority: "retention", prefKey: "questDeadlines" },
   shard_update:        { priority: "retention", prefKey: "shardUpdates" },
 };

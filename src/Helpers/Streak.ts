@@ -437,8 +437,7 @@ export async function grantFreezeTokens(userId: string, count: number): Promise<
 }
 
 /**
- * Restore a broken streak. The retention save AND a natural paid moment:
- * a user who just lost 23 days is the most motivated buyer in the product.
+ * Restore a broken streak. Free for everyone: recovery is never a paid feature.
  *
  * Only valid within `REPAIR_WINDOW_DAYS` of the break, and only from
  * `previousStreak` — which is why that field must be written exactly once, at

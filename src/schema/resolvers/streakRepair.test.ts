@@ -1,17 +1,11 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
 /**
- * Streak repair is Pro-only.
+ * Streak repair is free for everyone.
  *
- * It used to accept a freeze token from free users, which made the paid moment
- * purchasable with a currency the weekly cron hands out to everyone. The gate
- * existed; the key was free. Nothing covered that path, which is how it
- * survived — these tests exist so the next person to touch the streak economy
- * has to do it deliberately.
- *
- * The invariant that matters most is the LAST one: a refusal must not spend
- * anything. A free user who taps Repair and gets a paywall still has their
- * freeze tokens.
+ * It was Pro-only for a while, against the rule that recovery is never a paid
+ * feature and against what the store listing promises. These tests exist so the
+ * paywall can't quietly come back.
  */
 
 vi.mock("../../models/User.js", () => ({
@@ -72,69 +66,33 @@ beforeEach(() => {
   });
 });
 
-describe("repairStreak — Pro only", () => {
-  it("refuses a free user even with freeze tokens in hand", async () => {
-    vi.mocked(User.findById).mockReturnValue(lean(freeUser()));
-
-    const res: any = await (XPResolvers as any).Mutation.repairStreak({}, {}, ctx);
-
-    expect(res.success).toBe(false);
-    // Tokens are the free mechanic; they must not buy the paid one.
-    expect(repairStreakHelper).not.toHaveBeenCalled();
-  });
-
-  it("flags the refusal so the client opens the paywall instead of an error", async () => {
-    vi.mocked(User.findById).mockReturnValue(lean(freeUser()));
-
-    const res: any = await (XPResolvers as any).Mutation.repairStreak({}, {}, ctx);
-
-    expect(res.needsUpgrade).toBe(true);
-    expect(res.message).toMatch(/Pro/);
-  });
-
-  it("does not spend a freeze token on a refused repair", async () => {
-    vi.mocked(User.findById).mockReturnValue(lean(freeUser()));
-
-    await (XPResolvers as any).Mutation.repairStreak({}, {}, ctx);
-
-    // The old code decremented after a successful repair; the new one must not
-    // write anything at all when it turns the user away.
-    expect(User.findByIdAndUpdate).not.toHaveBeenCalled();
-  });
-
-  it("lets a paid user repair", async () => {
-    vi.mocked(User.findById).mockReturnValue(lean({ subscriptionTier: "pro" }));
+describe("repairStreak — free for everyone", () => {
+  it.each([
+    ["free", freeUser()],
+    ["free with no freeze tokens", freeUser({ streakFreezeTokens: 0 })],
+    ["pro", { subscriptionTier: "pro", streakFreezeTokens: 3 }],
+  ])("repairs for a %s user", async (_label, user) => {
+    vi.mocked(User.findById).mockReturnValue(lean(user));
 
     const res: any = await (XPResolvers as any).Mutation.repairStreak({}, {}, ctx);
 
     expect(res.success).toBe(true);
     expect(res.restored).toBe(23);
+    expect(res.needsUpgrade).toBeFalsy();
     expect(repairStreakHelper).toHaveBeenCalledWith(USER);
+    // Freeze tokens are a separate mechanic; a repair must not spend one.
+    expect(User.findByIdAndUpdate).not.toHaveBeenCalled();
   });
 
-  it("lets a trialling user repair — the trial IS Pro", async () => {
-    vi.mocked(User.findById).mockReturnValue(
-      lean({
-        subscriptionTier: "free",
-        trialStartedAt: new Date(),
-        trialEndsAt: new Date(Date.now() + 5 * 86_400_000),
-      })
-    );
+  it("passes on a refusal from outside the repair window without a paywall", async () => {
+    vi.mocked(repairStreakHelper).mockResolvedValue({
+      success: false,
+      message: "Streaks can only be repaired within 2 days of breaking.",
+    });
 
     const res: any = await (XPResolvers as any).Mutation.repairStreak({}, {}, ctx);
 
-    expect(res.success).toBe(true);
-  });
-
-  it("never charges a Pro repair to the freeze stock", async () => {
-    vi.mocked(User.findById).mockReturnValue(
-      lean({ subscriptionTier: "pro", streakFreezeTokens: 3 })
-    );
-
-    await (XPResolvers as any).Mutation.repairStreak({}, {}, ctx);
-
-    // Their subscription already covers this. Spending a token would quietly
-    // bill them twice for one repair.
-    expect(User.findByIdAndUpdate).not.toHaveBeenCalled();
+    expect(res.success).toBe(false);
+    expect(res.needsUpgrade).toBeFalsy();
   });
 });

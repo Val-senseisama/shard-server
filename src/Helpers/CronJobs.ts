@@ -14,6 +14,7 @@ import { localHour, dateKeyInZone, DEFAULT_TIME_ZONE } from './Timezone.js';
 import { rollOverStreaks, snapshotOf, grantFreezeTokens, MAX_FREEZE_TOKENS } from './Streak.js';
 import { runCampaignsForUser, CAMPAIGN_USER_FIELDS } from './Campaigns.js';
 import { markOverdueTasks, sweepShardLifecycle } from './ShardLifecycle.js';
+import { sendPartnerAlerts } from './PartnerAlerts.js';
 import {
   canMakeCoachAICall,
   incrementCoachAICounter,
@@ -38,6 +39,7 @@ import {
  * remaining fixed-UTC jobs are the ones no user sees (purges, refills).
  */
 const LOCAL_MORNING_HOUR = 8;   // digests, campaigns, deadline warnings
+const LOCAL_PARTNER_HOUR = 18;  // when a friend is free to send a message
 const LOCAL_EVENING_HOUR = 20;  // last chance to save a streak
 const LOCAL_ROLLOVER_HOUR = 1;  // just after the user's midnight
 
@@ -80,6 +82,7 @@ const SCHEDULED_JOBS: ScheduledJob[] = [
   // Hourly, timezone-bucketed — these fan out to users at their local hour.
   { name: 'local-morning',            pattern: '5 * * * *',   run: () => runLocalMorning()          },
   { name: 'local-evening',            pattern: '10 * * * *',  run: () => runLocalEvening()          },
+  { name: 'partner-alerts',           pattern: '20 * * * *',  run: () => runPartnerAlerts()         },
   { name: 'streak-rollover',          pattern: '15 * * * *',  run: () => runStreakRollover()        },
   // Infrastructure — no user-visible timing, fixed UTC is fine.
   { name: 'notification-dispatcher',  pattern: '*/5 * * * *', run: () => runNotificationDispatcher() },
@@ -278,6 +281,22 @@ async function runLocalEvening() {
   const sent = results.filter((r) => r.recorded).length;
 
   if (sent > 0) console.log(`🌙 [Scheduler] Evening streak nudge sent to ${sent} user(s)`);
+}
+
+/**
+ * Tell accountability partners about goals that have gone quiet, at 18:00 in the
+ * PARTNER's timezone — they are the one being asked to do something.
+ */
+async function runPartnerAlerts() {
+  const zones = await timezonesAtLocalHour(LOCAL_PARTNER_HOUR);
+  if (zones.length === 0) return;
+
+  const partners = await User.find({ ...usersInZones(zones), isActive: true })
+    .select('_id')
+    .lean();
+
+  const sent = await sendPartnerAlerts(partners.map((u: any) => u._id.toString()));
+  if (sent > 0) console.log(`🤝 [Scheduler] Partner alerts sent to ${sent} partner(s)`);
 }
 
 /**
