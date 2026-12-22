@@ -20,6 +20,7 @@ import { initScheduledJobs, closeScheduledJobs } from './Helpers/CronJobs.js';
 import { closeChatQueue } from './Helpers/Queue.js';
 import { closeCache } from './Helpers/Cache.js';
 import { handleRevenueCatWebhook } from "./controllers/WebhookController.js";
+import { otaRouter } from "./controllers/OtaController.js";
 
 const PORT = process.env.PORT || 4000;
 const isProd = process.env.NODE_ENV === "production";
@@ -141,6 +142,9 @@ app.get("/healthz", (_req, res) => {
 
 // ─── Webhook (before GraphQL middleware) ─────────────────────────────────────
 app.post("/webhooks/revenuecat", handleRevenueCatWebhook);
+
+// ─── App updates (self-hosted expo-updates) ──────────────────────────────────
+app.use("/updates", otaRouter);
 
 // ─── Error Logging API ────────────────────────────────────────────────────────
 // This is an unauthenticated write path into the database: it has to be rate
