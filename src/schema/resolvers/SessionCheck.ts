@@ -227,7 +227,8 @@ export default {
       if (!context.id) ThrowError("Please login to continue.");
       const check = (await SessionCheck.findOne({ _id: checkId, userId: context.id }).lean()) as any;
       const question = check?.questions.find((q: any) => q._id.toString() === questionId);
-      if (!question || choice < 0 || choice >= question.options.length) {
+      // -1 is "I'm not sure": counted as missed, so a lucky guess can't hide a gap.
+      if (!question || choice < -1 || choice >= question.options.length) {
         return { success: false, message: "Question not found." };
       }
 
@@ -254,6 +255,22 @@ export default {
         answer: question.answer,
         why: question.why,
       };
+    },
+
+    /** The user says a question is wrong or useless. It never comes back. */
+    async dropQuestion(
+      _: any,
+      { checkId, questionId }: { checkId: string; questionId: string },
+      context: any
+    ) {
+      if (!context.id) ThrowError("Please login to continue.");
+      const { matchedCount } = await SessionCheck.updateOne(
+        { _id: checkId, userId: context.id, "questions._id": questionId },
+        { $set: { "questions.$.dueAt": null } }
+      );
+      if (!matchedCount) return { success: false, message: "Question not found." };
+      logEvent({ name: "question_dropped", userId: context.id, props: { checkId, questionId } });
+      return { success: true, message: "Removed." };
     },
 
     async setWeeklyChange(_: any, { change }: { change: string }, context: any) {

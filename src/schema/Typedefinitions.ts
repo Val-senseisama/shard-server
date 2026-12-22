@@ -2133,7 +2133,10 @@ export default `#graphql
   }
   extend type Mutation {
     startSessionCheck(shardId: ID!, miniGoalId: ID!, taskIndex: Int!, note: String!): SessionCheckResponse!
+    """choice is the option index, or -1 for not sure"""
     answerQuestion(checkId: ID!, questionId: ID!, choice: Int!): AnswerQuestionResponse!
+    """Stop asking a question the user says is wrong."""
+    dropQuestion(checkId: ID!, questionId: ID!): MessageResponse!
     setWeeklyChange(change: String!): MessageResponse!
     readMyWeek: WeekReadingResponse!
   }
