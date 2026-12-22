@@ -2,6 +2,7 @@ import "dotenv/config";
 import {
   MODEL_CHAIN,
   PROVIDERS,
+  routingFields,
   type ModelTier,
   type ModelTarget,
 } from "../config/models.js";
@@ -111,13 +112,15 @@ export async function createChatCompletion(
       requestBody.response_format = options.response_format;
     }
 
+    Object.assign(requestBody, routingFields(target));
+
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,
     };
 
     if (target.provider === "openrouter") {
-      headers["HTTP-Referer"] = "https://shard.quest";
+      headers["HTTP-Referer"] = "https://shard.zevbii.com";
       headers["X-Title"] = "Shard";
     }
 

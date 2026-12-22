@@ -61,73 +61,56 @@ export interface ModelTarget {
    * per-call — a call asking for more is clamped, not failed.
    */
   maxOutputTokens: number;
+  /**
+   * OpenRouter only. These models think before answering unless told not to,
+   * and that thinking is billed and counts against the output cap.
+   */
+  effort?: "none" | "low";
 }
 
 /**
- * Tried and verified with real live calls:
- *   groq/gpt-oss-120b                      ~900ms   (primary heavy, free)
- *   groq/gpt-oss-20b                       ~400ms   (primary light, free)
- *   openrouter/openai/gpt-4o-mini          ~850ms   (ultra-reliable, multimodal, $0.15/M)
- *   openrouter/meta-llama/llama-3.3-70b    ~900ms   (open weights fallback, $0.12/M)
- *   openrouter/deepseek/deepseek-chat      ~1400ms  (reasoning fallback, $0.14/M)
- *   openrouter/openai/gpt-oss-20b:free     ~1200ms  (free backup)
- *   openrouter/nemotron-3-super-120b:free  ~2000ms  (free backup)
+ * Paid first, free as the safety net (switched 2026-12-22). Groq's free tier
+ * allows 8,000 tokens a minute across the whole account, so a handful of people
+ * creating quests at once took AI down for everyone.
+ *
+ * OpenRouter prices per million tokens in/out, read from its API that day:
+ *   anthropic/claude-haiku-5.5       $0.10 / $0.50
+ *   openai/gpt-6-luna                $0.10 / $0.50
+ *   deepseek/deepseek-v4-flash-0731  $0.06 / $0.18
+ *
+ * Each chain crosses vendors, so one company's outage isn't ours. Groq is last
+ * because it still answers when the OpenRouter balance runs out.
  */
 export const MODEL_CHAIN: Record<ModelTier, ModelTarget[]> = {
   heavy: [
+    { provider: "openrouter", model: "anthropic/claude-haiku-5.5", maxOutputTokens: 8192, effort: "none" },
+    { provider: "openrouter", model: "openai/gpt-6-luna", maxOutputTokens: 8192, effort: "none" },
     { provider: "groq", model: "openai/gpt-oss-120b", maxOutputTokens: 4096 },
-    {
-      provider: "openrouter",
-      model: "openai/gpt-4o-mini",
-      maxOutputTokens: 8192,
-    },
-    {
-      provider: "openrouter",
-      model: "meta-llama/llama-3.3-70b-instruct",
-      maxOutputTokens: 8192,
-    },
-    {
-      provider: "openrouter",
-      model: "nvidia/nemotron-3-super-120b-a12b:free",
-      maxOutputTokens: 8192,
-    },
   ],
   light: [
+    { provider: "openrouter", model: "deepseek/deepseek-v4-flash-0731", maxOutputTokens: 4096, effort: "none" },
+    { provider: "openrouter", model: "openai/gpt-6-luna", maxOutputTokens: 4096, effort: "none" },
     { provider: "groq", model: "openai/gpt-oss-20b", maxOutputTokens: 2048 },
-    {
-      provider: "openrouter",
-      model: "openai/gpt-4o-mini",
-      maxOutputTokens: 2048,
-    },
-    {
-      provider: "openrouter",
-      model: "openai/gpt-oss-20b:free",
-      maxOutputTokens: 2048,
-    },
-    {
-      provider: "openrouter",
-      model: "nvidia/nemotron-3-super-120b-a12b:free",
-      maxOutputTokens: 2048,
-    },
   ],
   vision: [
-    {
-      provider: "openrouter",
-      model: "openai/gpt-4o-mini",
-      maxOutputTokens: 4096,
-    },
-    {
-      provider: "openrouter",
-      model: "google/gemma-4-31b-it:free",
-      maxOutputTokens: 4096,
-    },
-    {
-      provider: "openrouter",
-      model: "nvidia/nemotron-nano-12b-v2-vl:free",
-      maxOutputTokens: 4096,
-    },
+    { provider: "openrouter", model: "anthropic/claude-haiku-5.5", maxOutputTokens: 4096, effort: "none" },
+    { provider: "openrouter", model: "openai/gpt-6-luna", maxOutputTokens: 4096, effort: "none" },
+    { provider: "openrouter", model: "google/gemma-4-31b-it:free", maxOutputTokens: 4096 },
   ],
 };
+
+/**
+ * Fields only OpenRouter understands; Groq rejects unknown ones. Both the plain
+ * and the streaming client must send these, so they live here.
+ */
+export const routingFields = (target: ModelTarget): Record<string, unknown> =>
+  target.provider !== "openrouter"
+    ? {}
+    : {
+        ...(target.effort ? { reasoning: { effort: target.effort } } : {}),
+        // People write private things here. Skip hosts that may store them.
+        provider: { data_collection: "deny" },
+      };
 
 /** What call sites pass as `model`. Resolved to a chain by Helpers/LLM.ts. */
 export const HEAVY_MODEL: ModelTier = "heavy";

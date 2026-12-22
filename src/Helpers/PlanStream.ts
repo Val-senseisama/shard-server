@@ -13,7 +13,7 @@
  * a depth counter that knows how to ignore braces inside strings.
  */
 
-import { PROVIDERS, MODEL_CHAIN, type ModelTarget, type ModelTier } from "../config/models.js";
+import { PROVIDERS, MODEL_CHAIN, routingFields, type ModelTarget, type ModelTier } from "../config/models.js";
 import { logError } from "./Helpers.js";
 
 export interface StreamedPhase {
@@ -158,6 +158,7 @@ export async function streamChatCompletion(options: StreamOptions): Promise<stri
         model: target.model,
         messages: options.messages,
         stream: true,
+        ...routingFields(target),
         temperature: options.temperature,
         [provider.maxTokensParam]: Math.min(
           options.max_completion_tokens ?? target.maxOutputTokens,

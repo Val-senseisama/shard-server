@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 
 vi.mock("./Helpers.js", () => ({ logError: vi.fn() }));
 
-import { PhaseExtractor } from "./PlanStream.js";
+import { PhaseExtractor, streamChatCompletion } from "./PlanStream.js";
 
 const PLAN = {
   mainQuest: { title: "Run a half marathon", xpReward: 200 },
@@ -103,5 +103,19 @@ describe("PhaseExtractor", () => {
     // Whatever completed still arrived; the truncated tail simply never emits.
     expect(out.length).toBeGreaterThanOrEqual(2);
     expect(out[0].title).toBe("Base building");
+  });
+});
+
+describe("streamChatCompletion", () => {
+  it("sends the same privacy setting as the ordinary client", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", "test");
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false });
+    vi.stubGlobal("fetch", fetchMock);
+    await streamChatCompletion({ model: "heavy", messages: [] });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.provider).toEqual({ data_collection: "deny" });
+    expect(body.reasoning).toEqual({ effort: "none" });
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 });

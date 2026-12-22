@@ -9,7 +9,7 @@ Backend for **Shard** — a productivity app that turns goals into game-like que
 - **Real-time:** Socket.IO (WebSockets for chat & presence)
 - **Database:** MongoDB Atlas (Mongoose ODM)
 - **Auth:** Google OAuth2, JWT (access + refresh tokens), bcrypt
-- **AI:** Groq SDK (quest breakdown / task generation)
+- **AI:** OpenRouter, with Groq as a free backup (quest breakdown / task generation)
 - **Push Notifications:** Firebase Cloud Messaging
 - **Media:** Cloudinary (avatar/image uploads)
 - **Cron:** node-cron (overdue tasks, deadline reminders, purges)
@@ -42,7 +42,7 @@ src/
 │       └── Support.ts        # Support tickets
 ├── models/                   # Mongoose schemas (19 models)
 ├── Helpers/
-│   ├── AIHelper.ts           # Groq AI integration
+│   ├── AIHelper.ts           # AI prompts and parsing
 │   ├── GoogleAuth.ts         # Google token verification
 │   ├── Cache.ts              # Redis/IORedis caching
 │   ├── CronJobs.ts           # Scheduled tasks
@@ -77,6 +77,7 @@ JWT_ACCESS_TOKEN_EXPIRES_IN=15
 JWT_REFRESH_TOKEN_EXPIRES_IN=300
 GOOGLE_CLIENT_ID=<web-client-id>
 GOOGLE_ANDROID_CLIENT_ID=<android-client-id>
+OPENROUTER_API_KEY=...
 GROQ_API_KEY=...
 CLOUDINARY_CLOUD_NAME=...
 CLOUDINARY_API_KEY=...

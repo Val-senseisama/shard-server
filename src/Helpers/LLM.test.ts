@@ -13,9 +13,9 @@ describe("LLM createChatCompletion", () => {
     vi.restoreAllMocks();
   });
 
-  it("completes successfully using the primary target (Groq)", async () => {
+  it("completes successfully using the primary target (OpenRouter)", async () => {
     const mockResponse = {
-      choices: [{ message: { role: "assistant", content: "Hello from Groq" } }],
+      choices: [{ message: { role: "assistant", content: "Hello from primary" } }],
     };
 
     const fetchMock = vi.fn().mockResolvedValueOnce({
@@ -30,14 +30,19 @@ describe("LLM createChatCompletion", () => {
       messages: [{ role: "user", content: "Hi" }],
     });
 
-    expect(result.choices[0]?.message?.content).toBe("Hello from Groq");
+    expect(result.choices[0]?.message?.content).toBe("Hello from primary");
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const [url, req] = fetchMock.mock.calls[0];
-    expect(url).toBe("https://api.groq.com/openai/v1/chat/completions");
+    expect(url).toBe("https://openrouter.ai/api/v1/chat/completions");
+    expect(req.headers["Authorization"]).toBe("Bearer test_openrouter_key");
+    expect(req.headers["HTTP-Referer"]).toBe("https://shard.zevbii.com");
     const body = JSON.parse(req.body);
-    expect(body.model).toBe("openai/gpt-oss-120b");
-    expect(body.max_completion_tokens).toBe(4096);
+    expect(body.model).toBe("anthropic/claude-haiku-5.5");
+    expect(body.max_tokens).toBe(8192);
+    expect(body.reasoning).toEqual({ effort: "none" });
+    // Private notes must never go to a host that keeps them.
+    expect(body.provider).toEqual({ data_collection: "deny" });
   });
 
   it("clamps requested max tokens to target maxOutputTokens", async () => {
@@ -52,32 +57,27 @@ describe("LLM createChatCompletion", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    // Requesting 8192 on heavy tier (where Groq cap is 4096)
+    // More than the heavy tier's 8192 cap
     await createChatCompletion({
       model: "heavy",
       messages: [{ role: "user", content: "Hi" }],
-      max_completion_tokens: 8192,
+      max_completion_tokens: 20000,
     });
 
     const [, req] = fetchMock.mock.calls[0];
     const body = JSON.parse(req.body);
-    expect(body.max_completion_tokens).toBe(4096);
+    expect(body.max_tokens).toBe(8192);
   });
 
-  it("falls back to OpenRouter when primary target fails with 429 or 503", async () => {
+  it("still answers from Groq when the OpenRouter balance runs out", async () => {
     const fallbackResponse = {
-      choices: [{ message: { role: "assistant", content: "Hello from OpenRouter" } }],
+      choices: [{ message: { role: "assistant", content: "Hello from Groq" } }],
     };
 
     const fetchMock = vi
       .fn()
-      // First call (Groq) fails with 429 rate limit
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 429,
-        text: async () => "Rate limit reached",
-      })
-      // Second call (OpenRouter) succeeds
+      .mockResolvedValueOnce({ ok: false, status: 402, text: async () => "Insufficient credits" })
+      .mockResolvedValueOnce({ ok: false, status: 402, text: async () => "Insufficient credits" })
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
@@ -91,18 +91,17 @@ describe("LLM createChatCompletion", () => {
       max_completion_tokens: 8192,
     });
 
-    expect(result.choices[0]?.message?.content).toBe("Hello from OpenRouter");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.choices[0]?.message?.content).toBe("Hello from Groq");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
 
-    const [openRouterUrl, openRouterReq] = fetchMock.mock.calls[1];
-    expect(openRouterUrl).toBe("https://openrouter.ai/api/v1/chat/completions");
-    expect(openRouterReq.headers["Authorization"]).toBe("Bearer test_openrouter_key");
-    expect(openRouterReq.headers["HTTP-Referer"]).toBe("https://shard.quest");
-
-    const body = JSON.parse(openRouterReq.body);
-    expect(body.model).toBe("openai/gpt-4o-mini");
-    // OpenRouter target supports 8192 tokens and uses max_tokens parameter
-    expect(body.max_tokens).toBe(8192);
+    const [url, req] = fetchMock.mock.calls[2];
+    expect(url).toBe("https://api.groq.com/openai/v1/chat/completions");
+    const body = JSON.parse(req.body);
+    expect(body.model).toBe("openai/gpt-oss-120b");
+    expect(body.max_completion_tokens).toBe(4096);
+    // Groq rejects fields it doesn't know.
+    expect(body.provider).toBeUndefined();
+    expect(body.reasoning).toBeUndefined();
   });
 
   it("falls back when primary target encounters network error", async () => {
