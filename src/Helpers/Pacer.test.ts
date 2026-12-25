@@ -41,6 +41,18 @@ describe("Pacer pure logic", () => {
     expect(plan.warning).toContain("Pick at least one day");
   });
 
+  it("counts a lesson with no known length as 15 minutes, not zero", () => {
+    const items = Array.from({ length: 8 }, (_, i) => ({ kind: "lecture" as const, title: `Lesson ${i}` }));
+    const plan = pace({
+      curriculum: { ...sampleCurriculum, sections: [{ title: "All", items }] },
+      rhythm: { days: [1, 3, 5], sessionMinutes: 30 },
+      startDate: new Date("2026-08-17T00:00:00Z"),
+      timezone: "UTC",
+      maxTasksPerDay: 8,
+    });
+    expect(plan.sessionCount).toBe(4);
+  });
+
   it("schedules tasks into sessions greedily by time budget", () => {
     const plan = pace({
       curriculum: sampleCurriculum,

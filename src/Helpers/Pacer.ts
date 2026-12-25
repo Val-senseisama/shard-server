@@ -134,6 +134,12 @@ const SESSION_OVERFLOW_FACTOR = 1.2;
 const MIN_SESSION_MINUTES = 10;
 
 /**
+ * What a lesson with no known length counts as. Counting it as nothing packed a
+ * whole course into a few days. The app's pace step states this number.
+ */
+export const UNKNOWN_LESSON_SECONDS = 15 * 60;
+
+/**
  * Pack items from `items` into sessions, respecting `sessionSeconds` budget and
  * `maxTasksPerDay`. Returns groups of items per session.
  *
@@ -157,7 +163,7 @@ function packIntoSessions<T extends { durationSeconds?: number }>(
   let currentSeconds = 0;
 
   for (const item of items) {
-    const dur = item.durationSeconds ?? 0;
+    const dur = item.durationSeconds || UNKNOWN_LESSON_SECONDS;
     const budget = sessionSeconds * SESSION_OVERFLOW_FACTOR;
 
     const fitsTime = currentSeconds + dur <= budget;

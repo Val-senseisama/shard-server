@@ -16,6 +16,7 @@
 import { createChatCompletion } from "../LLM.js";
 import { LIGHT_MODEL } from "../../config/models.js";
 import { logError } from "../Helpers.js";
+import { readDurations } from "./durations.js";
 import type { Curriculum, CurriculumItem, CurriculumSection } from "../Curriculum.js";
 
 /** Character budget for the pasted text before we truncate. */
@@ -40,7 +41,7 @@ Return ONLY valid JSON matching this schema:
 Rules:
 - If there are no clear sections, put everything under a single section with title "".
 - kind defaults to "lecture" when ambiguous.
-- Do not include durations (you can't know them from paste text).
+- Do not include durations; they are read separately.
 - Titles are from the source, not paraphrased.`;
 
 interface ParsedCurriculum {
@@ -136,14 +137,20 @@ export async function importPastedText(
     };
   }
 
+  const lengths = readDurations(
+    input,
+    parsed.sections.flatMap((s) => s.items.map((item) => item.title))
+  );
+  let next = 0;
+
   const sections: CurriculumSection[] = parsed.sections
     .filter((s) => s.items.length > 0)
     .map((s) => ({
       title: s.title || "Section",
-      items: s.items.map((item) => ({
-        kind: normaliseKind(item.kind),
-        title: item.title.trim(),
-      })),
+      items: s.items.map((item) => {
+        const { title, seconds } = lengths[next++];
+        return { kind: normaliseKind(item.kind), title, durationSeconds: seconds };
+      }),
     }));
 
   const curriculum: Curriculum = {
@@ -153,6 +160,7 @@ export async function importPastedText(
     author: parsed.author?.trim() || undefined,
     url,
     sections,
+    totalSeconds: lengths.reduce((sum, l) => sum + (l.seconds ?? 0), 0) || undefined,
     fetchedAt: new Date(),
   };
 

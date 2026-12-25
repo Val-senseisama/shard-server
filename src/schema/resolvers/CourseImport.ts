@@ -271,7 +271,11 @@ export async function importCurriculumResolver(
       // Merge: if we already have a curriculum from URL (e.g. a YouTube single
       // video), the paste overrides sections only.
       if (curriculum) {
-        curriculum = { ...curriculum, sections: result.curriculum.sections };
+        curriculum = {
+          ...curriculum,
+          sections: result.curriculum.sections,
+          totalSeconds: result.curriculum.totalSeconds,
+        };
       } else {
         curriculum = result.curriculum;
       }
