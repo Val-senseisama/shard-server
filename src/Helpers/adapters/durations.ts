@@ -7,17 +7,28 @@
  */
 
 const MAX_SECONDS = 12 * 3600;
+/** Longer lines are prose, not a lesson and its length. */
+const MAX_LINE = 300;
+
+/**
+ * Pasted text is untrusted, so these patterns must not backtrack. `tidy` leaves
+ * at most one whitespace character in a row (a tab for a wide gap), and every
+ * repeat below is bounded, so there is only one way to match any line.
+ */
+const tidy = (line: string) =>
+  line.trim().replace(/\s+/g, (gap) => (gap.length > 1 || gap === "\t" ? "\t" : " "));
+
 const CLOCK = String.raw`(?:\d{1,2}:)?\d{1,3}:[0-5]\d`;
 const UNIT = String.raw`(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)`;
-const WORDS = String.raw`\d+(?:\.\d+)?\s*${UNIT}(?:\s*(?:,|and)?\s*\d+\s*${UNIT})*`;
-const LENGTH = `(?:${CLOCK}|${WORDS})`;
+const PART = String.raw`\d{1,4}(?:\.\d{1,2})?\s?${UNIT}`;
+const LENGTH = String.raw`(?:${CLOCK}|${PART}(?:(?:,\s?|\sand\s|\s)?${PART}){0,2})`;
 
-const ONLY = new RegExp(`^[([]?\\s*(${LENGTH})\\s*[)\\]]?$`, "i");
-const BRACKETED = new RegExp(`\\s*[([]\\s*(${LENGTH})\\s*[)\\]]\\s*$`, "i");
+const ONLY = new RegExp(`^[([]?\\s?(${LENGTH})\\s?[)\\]]?$`, "i");
+const BRACKETED = new RegExp(`\\s?[([]\\s?(${LENGTH})\\s?[)\\]]$`, "i");
 /** After a dash, bullet, pipe, tab or wide gap. */
-const SEPARATED = new RegExp(`(?:\\s+[-–—|·•]\\s*|\\s*\\t\\s*|\\s{2,})(${LENGTH})\\s*$`, "i");
+const SEPARATED = new RegExp(`(?:\\s[-–—|·•]\\s?|\\t)(${LENGTH})$`, "i");
 /** "Intro 05:12". Only with a leading zero or hours, so "John 3:16" stays a title. */
-const TRAILING_CLOCK = /\s+(0\d:[0-5]\d|\d{1,2}:[0-5]\d:[0-5]\d)\s*$/;
+const TRAILING_CLOCK = /\s(0\d:[0-5]\d|\d{1,2}:[0-5]\d:[0-5]\d)$/;
 
 /** Labels course pages print between a lesson's title and its length. */
 const LABEL = /^(preview|start|play|video|lecture|reading|quiz|article)$/i;
@@ -35,14 +46,16 @@ function toSeconds(text: string): number | undefined {
 }
 
 /** Splits "Loops (24:00)" into its title and length. */
-export function splitDuration(line: string): { title: string; seconds?: number } {
+export function splitDuration(raw: string): { title: string; seconds?: number } {
+  if (raw.length > MAX_LINE) return { title: raw.trim() };
+  const line = tidy(raw);
   for (const pattern of [BRACKETED, SEPARATED, TRAILING_CLOCK]) {
     const match = line.match(pattern);
     const seconds = match && toSeconds(match[1]);
     const title = match ? line.slice(0, match.index).trim() : "";
     if (seconds && title) return { title, seconds };
   }
-  return { title: line.trim() };
+  return { title: raw.trim() };
 }
 
 const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
@@ -73,7 +86,8 @@ export function readDurations(
 
     let seconds = own.seconds ?? splitDuration(lines[at]).seconds;
     for (let i = at + 1; !seconds && i < lines.length; i++) {
-      const line = lines[i].trim();
+      if (lines[i].length > MAX_LINE) break;
+      const line = tidy(lines[i]);
       const alone = line.match(ONLY);
       if (alone) seconds = toSeconds(alone[1]);
       if (alone || !LABEL.test(line)) break;

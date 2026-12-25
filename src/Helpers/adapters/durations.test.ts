@@ -12,6 +12,9 @@ describe("splitDuration", () => {
     ["Loops\t1 hr 5 min", "Loops", 3900],
     ["Loops (1.5 hours)", "Loops", 5400],
     ["Loops 05:12", "Loops", 312],
+    ["Loops   12:30", "Loops", 750],
+    ["Loops (1 hour and 5 minutes)", "Loops", 3900],
+    ["Loops (1h20m)", "Loops", 4800],
   ])("reads %s", (line, title, seconds) => {
     expect(splitDuration(line)).toEqual({ title, seconds });
   });
@@ -20,6 +23,19 @@ describe("splitDuration", () => {
     "leaves %s alone",
     (line) => expect(splitDuration(line)).toEqual({ title: line })
   );
+});
+
+describe("hostile text", () => {
+  it.each([
+    ["repeated units", "x (" + "1m ".repeat(90) + "!"],
+    ["a long gap", "x" + " ".repeat(290) + "!"],
+    ["tabs", "x" + "\t ".repeat(140) + "!"],
+    ["one huge line", "1m ".repeat(4000)],
+  ])("stays fast on %s", (_, line) => {
+    const start = performance.now();
+    readDurations(`${line}\n`.repeat(40), ["x", line]);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
 });
 
 describe("readDurations", () => {
