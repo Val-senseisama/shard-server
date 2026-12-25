@@ -25,6 +25,22 @@ export default {
         };
       }
 
+      // A phone belongs to whoever signed in on it last. Someone who logged out
+      // offline, or whose session expired, never unregistered it, and would
+      // otherwise have their notifications shown to the next person.
+      const [releaseError] = await catchError(
+        User.updateMany(
+          { _id: { $ne: user._id }, "pushTokens.token": token },
+          { $pull: { pushTokens: { token } } }
+        )
+      );
+      if (releaseError) {
+        return {
+          success: false,
+          message: "Could not register push token.",
+        };
+      }
+
       // Check if token already exists
       const existingTokenIndex = user.pushTokens?.findIndex(t => t.token === token);
 
