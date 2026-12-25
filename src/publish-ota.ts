@@ -19,8 +19,7 @@ import dotenv from "dotenv";
 dotenv.config();
 import { execFile, execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import mongoose from "mongoose";
@@ -86,7 +85,10 @@ async function publish() {
     throw new Error(`These need a new store build, not an update:\n  - ${changes.join("\n  - ")}`);
   }
 
-  const out = mkdtempSync(path.join(tmpdir(), "shard-ota-"));
+  // Expo refuses to export outside the project; node_modules is ignored by git.
+  const cache = path.join(APP, "node_modules", ".cache");
+  mkdirSync(cache, { recursive: true });
+  const out = mkdtempSync(path.join(cache, "shard-ota-"));
   try {
     execFileSync("npx", ["expo", "export", "--platform", platform, "--output-dir", out], {
       cwd: APP,
@@ -184,3 +186,5 @@ try {
 } finally {
   await mongoose.disconnect();
 }
+// Helpers.js opens connections of its own, which would keep this running for ever.
+process.exit();
