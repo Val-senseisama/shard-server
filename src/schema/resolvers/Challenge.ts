@@ -8,6 +8,7 @@ import Challenge from "../../models/Challenge.js";
 import Shard from "../../models/Shard.js";
 import { awardXP } from "./XP.js";
 import { cache, cacheKeys, cacheInvalidate } from "../../Helpers/Cache.js";
+import { epochMillis } from "../../Helpers/DateHelper.js";
 
 export default {
   Mutation: {
@@ -143,7 +144,7 @@ export default {
           type: c.type,
           title: c.title,
           description: c.description,
-          targetDate: c.targetDate,
+          targetDate: epochMillis(c.targetDate),
           xpReward: c.xpReward,
         })),
       };

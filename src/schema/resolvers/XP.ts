@@ -654,23 +654,12 @@ export default {
     async getXP(_, __, context) {
       if (!context.id) ThrowError("Please login to continue.");
 
-      const user = await cache.getOrSet(
-        cacheKeys.user(context.id),
-        async () => {
-          const [error, userData] = await catchError(
-            User.findById(context.id)
-              .select("xp level achievements pendingAchievements")
-              .lean()
-          );
-
-          if (error || !userData) {
-            throw new Error("User not found");
-          }
-
-          return userData;
-        },
-        1800
+      // Not cached: this used to share the profile's cache entry while storing
+      // only these fields, so the next profile read lost its plan and settings.
+      const [error, user] = await catchError(
+        User.findById(context.id).select("xp level achievements pendingAchievements").lean()
       );
+      if (error || !user) throw new Error("User not found");
 
       const xpNeeded = xpForNextLevel(user.level);
 

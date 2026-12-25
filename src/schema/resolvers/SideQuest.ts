@@ -13,6 +13,7 @@ import { User } from "../../models/User.js";
 import { cache, cacheKeys, cacheInvalidate } from "../../Helpers/Cache.js";
 import { recordActivity } from "../../Helpers/Streak.js";
 import { notifyStreakProgress } from "../../Helpers/Notify.js";
+import { epochMillis } from "../../Helpers/DateHelper.js";
 
 export default {
   Mutation: {
@@ -268,7 +269,7 @@ export default {
           difficulty: q.difficulty,
           xpReward: q.xpReward,
           category: q.category,
-          createdAt: q.createdAt,
+          createdAt: epochMillis(q.createdAt),
         })),
       };
     },

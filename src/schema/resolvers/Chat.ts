@@ -17,6 +17,7 @@ import { tierOf } from "../../Helpers/Entitlements.js";
 import { Types } from "mongoose";
 import { notifyChatMessage } from "../../Helpers/MessagePush.js";
 import { isViewingChat } from "../../server/WebSocketServer.js";
+import { epochMillis } from "../../Helpers/DateHelper.js";
 
 const cacheInvalidateChat = cacheInvalidate.chat;
 const cacheInvalidateUserChats = cacheInvalidate.userChats;
@@ -1199,7 +1200,7 @@ export default {
                 title: (chat.shardId as any)?.title || "Shard Chat",
               }
             : null,
-          createdAt: chat.createdAt,
+          createdAt: epochMillis(chat.createdAt),
         },
       };
     },

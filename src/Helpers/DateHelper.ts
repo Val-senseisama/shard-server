@@ -188,3 +188,11 @@ export function distributeDatesEvenly(
     new Date(startDate.getTime() + intervalMs * (i + 1)),
   );
 }
+
+/**
+ * Dates come out of the Redis cache as ISO strings but out of Mongo as Dates,
+ * which GraphQL sends as epoch millis. The app expects millis, and read the
+ * cached ones as 1970.
+ */
+export const epochMillis = (value?: Date | string | null): string | null =>
+  value ? String(new Date(value).getTime()) : null;

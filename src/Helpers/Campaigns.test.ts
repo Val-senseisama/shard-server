@@ -95,7 +95,20 @@ describe("campaign selection", () => {
   });
 
   it("asks for a decision on overdue work before offering today's list", () => {
-    expect(winner(ctx({ tasksOverdue: 2, tasksDueToday: 4 }))).toBe("tasks_missed");
+    const late = { tasksOverdue: 2, tasksDueToday: 4 };
+    expect(winner(ctx({ ...late, dayKey: "2026-12-28" }))).toBe("tasks_missed"); // Monday
+    expect(winner(ctx({ ...late, dayKey: "2026-12-31" }))).toBe("tasks_missed"); // Thursday
+  });
+
+  it("doesn't repeat the overdue nudge every day, and lets the digest through", () => {
+    for (const dayKey of ["2026-12-25", "2026-12-26", "2026-12-27", "2026-12-29", "2026-12-30"]) {
+      expect(winner(ctx({ tasksOverdue: 2, tasksDueToday: 4, dayKey }))).toBe("daily_digest");
+    }
+  });
+
+  it("opens the backlog from the overdue nudge, where the late work is", () => {
+    const m = CAMPAIGNS.find((x) => x.id === "tasks_missed")!.build(ctx({ tasksOverdue: 2 }))!;
+    expect(m.data?.screen).toBe("/backlog");
   });
 
   it("sends the digest when there is work scheduled today", () => {

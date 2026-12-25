@@ -10,6 +10,7 @@ import { cache, cacheKeys, cacheInvalidate } from "../../Helpers/Cache.js";
 import { notify } from "../../Helpers/Notify.js";
 import { isUserOnline } from "../../server/WebSocketServer.js";
 import { checkAchievements } from "./XP.js";
+import { epochMillis } from "../../Helpers/DateHelper.js";
 
 export default {
   Mutation: {
@@ -354,9 +355,9 @@ export default {
           // Being friends isn't consent to share an address. The field stays in the
           // schema because released apps still ask for it.
           email: null,
-          acceptedAt: f.acceptedAt,
+          acceptedAt: epochMillis(f.acceptedAt),
           isOnline: isUserOnline(f.friend._id.toString()),
-          lastActive: f.friend.lastActive,
+          lastActive: epochMillis(f.friend.lastActive),
         })),
       };
     },

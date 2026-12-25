@@ -6,6 +6,7 @@ import {
 import Notification from "../../models/Notifications.js";
 import NotificationPreference from "../../models/NotificationPreferences.js";
 import { cache, cacheKeys, cacheInvalidate } from "../../Helpers/Cache.js";
+import { epochMillis } from "../../Helpers/DateHelper.js";
 
 /**
  * The client's filter tabs: quests | social | system.
@@ -241,8 +242,8 @@ export default {
           shardId: n.shardId?.toString(),
           miniGoalId: n.miniGoalId?.toString(),
           read: n.read,
-          triggerAt: n.triggerAt,
-          createdAt: n.createdAt,
+          triggerAt: epochMillis(n.triggerAt),
+          createdAt: epochMillis(n.createdAt),
         })),
       };
     },

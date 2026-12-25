@@ -26,6 +26,9 @@ import { snapshotOf, REPAIR_WINDOW_DAYS } from "./Streak.js";
 
 const DAY = 86_400_000;
 
+/** 0 = Sunday, for a local `YYYY-MM-DD`. */
+const weekdayOf = (dayKey: string) => new Date(`${dayKey}T00:00:00Z`).getUTCDay();
+
 export interface CampaignContext {
   userId: string;
   timezone?: string;
@@ -172,12 +175,15 @@ export const CAMPAIGNS: Campaign[] = [
   //       reschedule, which hid the problem and made due dates meaningless.
   {
     id: "tasks_missed",
-    match: (ctx) => ctx.tasksOverdue > 0,
+    // Mondays and Thursdays only. Daily, it repeated word for word for as long as
+    // anything was late, and took the slot from that day's own digest.
+    match: (ctx) => ctx.tasksOverdue > 0 && [1, 4].includes(weekdayOf(ctx.dayKey)),
     build: (ctx) => ({
       kind: "tasks_missed",
       title: `${ctx.tasksOverdue} task${ctx.tasksOverdue > 1 ? "s" : ""} slipped`,
-      body: `${ctx.tasksOverdue} task${ctx.tasksOverdue > 1 ? "s are" : " is"} past due. Move ${ctx.tasksOverdue > 1 ? "them" : "it"} to today, or drop ${ctx.tasksOverdue > 1 ? "them" : "it"} — either is better than carrying it.`,
-      data: { screen: "/schedule" },
+      body: `${ctx.tasksOverdue} task${ctx.tasksOverdue > 1 ? "s are" : " is"} past due. Give ${ctx.tasksOverdue > 1 ? "them new dates" : "it a new date"}, or drop what you don't need.`,
+      // Not /schedule: that opens on today, where late work doesn't show.
+      data: { screen: "/backlog" },
     }),
   },
 
