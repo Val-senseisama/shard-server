@@ -166,6 +166,12 @@ export default `#graphql
       action: String!
       newDueDate: String
     ): MessageResponse!
+    """
+    Spread every late task in the caller's own quests over the days ahead.
+    todayStart is the caller's local midnight in epoch millis, weekday their
+    local day (0 = Sunday). With dryRun, reports the plan and changes nothing.
+    """
+    restartFromToday(todayStart: String!, weekday: Int!, dryRun: Boolean): RestartResponse!
     """Restore a streak broken within the repair window."""
     repairStreak: RepairStreakResponse!
     triggerCoachNudge(shardId: ID!): CoachNudgeResult!
@@ -967,6 +973,19 @@ export default `#graphql
     date: String!
     tasksCompleted: Int!
     tasksTotal: Int!
+  }
+
+  type RestartResponse {
+    success: Boolean!
+    message: String
+    """Late tasks that get a new date."""
+    lateMoved: Int!
+    """Later tasks pushed back to make room."""
+    pushedBack: Int!
+    """Last new date, epoch millis."""
+    lastDate: String
+    """Tasks that end up after their quest's deadline."""
+    pastDeadline: Int!
   }
 
   # Friendship types

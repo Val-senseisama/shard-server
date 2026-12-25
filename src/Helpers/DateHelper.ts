@@ -40,7 +40,7 @@ const DEFAULT_PREFS: UserSchedulePrefs = {
  * short tasks → user can handle more per day
  * long tasks → fewer per day
  */
-function effectiveMaxTasks(prefs: UserSchedulePrefs): number {
+export function effectiveMaxTasks(prefs: UserSchedulePrefs): number {
   const base = prefs.maxTasksPerDay;
   switch (prefs.preferredTaskDuration) {
     case 'short':  return Math.min(base + 2, 10);

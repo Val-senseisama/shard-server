@@ -331,7 +331,7 @@ export default {
               status: "accepted",
             })
               .select("friend status acceptedAt")
-              .populate("friend", "username profilePic email lastActive")
+              .populate("friend", "username profilePic lastActive")
               .lean()
           );
 
@@ -351,7 +351,9 @@ export default {
           id: f.friend._id.toString(),
           username: f.friend.username,
           profilePic: f.friend.profilePic,
-          email: f.friend.email,
+          // Being friends isn't consent to share an address. The field stays in the
+          // schema because released apps still ask for it.
+          email: null,
           acceptedAt: f.acceptedAt,
           isOnline: isUserOnline(f.friend._id.toString()),
           lastActive: f.friend.lastActive,

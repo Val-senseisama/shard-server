@@ -18,7 +18,7 @@ import SideQuest from "../../models/SideQuest.js";
 import { cache, cacheKeys, cacheInvalidate } from "../../Helpers/Cache.js";
 import { awardXP, checkAchievements } from "./XP.js";
 import { getCloudinarySignedUpload } from "../../Helpers/Cloudinary.js";
-import { calculateDueDate, distributeDatesEvenly, smartSchedule, SchedulableTask } from "../../Helpers/DateHelper.js";
+import { calculateDueDate, distributeDatesEvenly, effectiveMaxTasks, smartSchedule, SchedulableTask } from "../../Helpers/DateHelper.js";
 import { recordActivity } from "../../Helpers/Streak.js";
 import { stampFirstMiniGoal } from "../../Helpers/Activation.js";
 import { notifyStreakProgress, notify, notifyMany } from "../../Helpers/Notify.js";
@@ -38,6 +38,7 @@ export const DEFAULT_SHARD_IMAGE =
   "https://images.unsplash.com/photo-1517836357463-d25dfeac3438?w=800&auto=format&fit=crop&q=80";
 import SocialShare from "../../models/SocialShare.js";
 import { OPEN_STATUSES } from "../../Helpers/ShardLifecycle.js";
+import { planRestart, type RestartTask } from "../../Helpers/Restart.js";
 
 /**
  * Finish a quest and pay out its rewards. Shared by the `completeShard`
@@ -1678,6 +1679,133 @@ export default {
           movable.length === 1
             ? "Mini-goal rescheduled. 1 task moved."
             : `Mini-goal rescheduled. ${movable.length} tasks moved.`,
+      };
+    },
+
+    /**
+     * Give every late task a new date in one go, for someone coming back after a
+     * gap. Resolving them one at a time costs more than quitting does.
+     *
+     * Only quests the caller owns: moving a whole shared plan is the owner's call.
+     */
+    async restartFromToday(_, { todayStart, weekday, dryRun }, context) {
+      if (!context.id) ThrowError("Please login to continue.");
+      const none = { lateMoved: 0, pushedBack: 0, lastDate: null, pastDeadline: 0 };
+
+      const start = Number(todayStart);
+      // Local midnight is never more than a day or so from now, wherever they are.
+      if (!Number.isFinite(start) || Math.abs(Date.now() - start) > 36 * 3_600_000 || weekday < 0 || weekday > 6) {
+        return { success: false, message: "Check your phone's date and try again.", ...none };
+      }
+
+      const [error, loaded] = await catchError(
+        Promise.all([
+          Shard.find({ owner: context.id, status: { $in: OPEN_STATUSES } }).select("timeline").lean(),
+          User.findById(context.id).select("preferences").lean(),
+        ])
+      );
+      if (error || !loaded) {
+        logError("restartFromToday:load", error);
+        return { success: false, message: "Could not load your tasks.", ...none };
+      }
+      const [shards, user] = loaded as [any[], any];
+
+      const [goalsError, goals] = await catchError(
+        MiniGoal.find({ shardId: { $in: shards.map((s) => s._id) } })
+          .sort({ order: 1, createdAt: 1 })
+          .select("shardId tasks dueDate")
+          .lean()
+      );
+      if (goalsError || !goals) {
+        logError("restartFromToday:goals", goalsError);
+        return { success: false, message: "Could not load your tasks.", ...none };
+      }
+
+      const open: (RestartTask & { goalId: any; index: number })[] = [];
+      for (const goal of goals as any[]) {
+        (goal.tasks ?? []).forEach((task: any, index: number) => {
+          if (task.completed || task.deleted || !task.dueDate) return;
+          open.push({
+            key: `${goal._id}-${index}`,
+            shardId: goal.shardId.toString(),
+            due: new Date(task.dueDate).getTime(),
+            goalId: goal._id,
+            index,
+          });
+        });
+      }
+
+      const behind = new Set(open.filter((t) => t.due < start).map((t) => t.shardId));
+      if (behind.size === 0) return { success: true, message: "Nothing is late.", ...none };
+
+      const prefs = user?.preferences ?? {};
+      const moves = planRestart({
+        tasks: open.filter((t) => behind.has(t.shardId)),
+        booked: open.filter((t) => !behind.has(t.shardId)).map((t) => t.due),
+        todayStart: start,
+        weekday,
+        workingDays: prefs.workingDays ?? [],
+        maxPerDay: effectiveMaxTasks({
+          workingDays: [],
+          maxTasksPerDay: prefs.maxTasksPerDay ?? 4,
+          preferredTaskDuration: prefs.preferredTaskDuration ?? "medium",
+        }),
+      });
+
+      const deadline = new Map(
+        shards.map((s) => [s._id.toString(), s.timeline?.endDate ? new Date(s.timeline.endDate).getTime() : Infinity])
+      );
+      const summary = {
+        lateMoved: moves.filter((m) => m.wasLate).length,
+        pushedBack: moves.filter((m) => !m.wasLate).length,
+        lastDate: moves.length ? String(Math.max(...moves.map((m) => m.to))) : null,
+        // The deadline is a day, so anything on that day still makes it.
+        pastDeadline: moves.filter((m) => m.to >= (deadline.get(m.shardId) ?? Infinity) + 86_400_000).length,
+      };
+      if (dryRun) return { success: true, message: null, ...summary };
+
+      const byKey = new Map(open.map((t) => [t.key, t]));
+      const goalById = new Map((goals as any[]).map((g) => [g._id.toString(), g]));
+      const lastByGoal = new Map<string, number>();
+      const writes: any[] = moves.map((move) => {
+        const { goalId, index } = byKey.get(move.key)!;
+        const at = `tasks.${index}`;
+        const id = goalId.toString();
+        lastByGoal.set(id, Math.max(lastByGoal.get(id) ?? 0, move.to));
+        const original = goalById.get(id).tasks[index];
+        return {
+          updateOne: {
+            // One task at a time, and only if it's still as we read it, so a task
+            // finished or moved meanwhile isn't overwritten.
+            filter: { _id: goalId, [`${at}.completed`]: { $ne: true }, [`${at}.dueDate`]: original.dueDate },
+            update: {
+              $set: {
+                [`${at}.dueDate`]: new Date(move.to),
+                [`${at}.rescheduled`]: true,
+                [`${at}.overdue`]: false,
+                ...(original.rescheduled ? {} : { [`${at}.originalDueDate`]: original.dueDate }),
+              },
+              $unset: { [`${at}.overdueSince`]: "" },
+            },
+          },
+        };
+      });
+      for (const [id, last] of lastByGoal) {
+        // A mini-goal is due no earlier than its last task.
+        writes.push({ updateOne: { filter: { _id: goalById.get(id)._id }, update: { $max: { dueDate: new Date(last) } } } });
+      }
+
+      const [writeError] = await catchError(MiniGoal.bulkWrite(writes, { ordered: false }));
+      await Promise.all([...behind].map((id) => cacheInvalidate.shard(id)));
+      if (writeError) {
+        logError("restartFromToday:write", writeError);
+        return { success: false, message: "Some tasks didn't move. Try again.", ...none };
+      }
+
+      return {
+        success: true,
+        message: `${summary.lateMoved} late task${summary.lateMoved === 1 ? "" : "s"} moved.`,
+        ...summary,
       };
     },
 

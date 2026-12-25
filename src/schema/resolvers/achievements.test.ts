@@ -76,17 +76,14 @@ beforeEach(() => {
 });
 
 describe("checkAchievements — friend achievements", () => {
-  it("queries Friendship on the fields the model actually defines", async () => {
+  it("counts each friend once, from this user's side only", async () => {
+    // Every friendship has a row per side; an $or over both counted it twice.
     await checkAchievements(USER);
 
-    const query = vi.mocked(Friendship.countDocuments).mock.calls[0][0] as any;
-    const keys = query.$or.flatMap((c: any) => Object.keys(c));
-
-    expect(keys).toContain("user");
-    expect(keys).toContain("friend");
-    // The fields that made this always return 0.
-    expect(keys).not.toContain("requester");
-    expect(keys).not.toContain("recipient");
+    expect(vi.mocked(Friendship.countDocuments).mock.calls[0][0]).toEqual({
+      user: USER,
+      status: "accepted",
+    });
   });
 
   it("unlocks a friend achievement once the user has friends", async () => {

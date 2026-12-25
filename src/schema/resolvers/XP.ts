@@ -123,13 +123,9 @@ export async function buildUserStats(userId: string): Promise<UserStats | null> 
 
   const [friendCount, shardsCreated, shardsCompleted, tasksCompleted, miniGoalsCompleted] =
     await Promise.all([
-      // The Friendship model's fields are `user` / `friend`. This used to query
-      // `requester` / `recipient`, which exist on no schema, so it always
-      // returned 0 and no friend achievement could ever unlock.
-      Friendship.countDocuments({
-        $or: [{ user: userId }, { friend: userId }],
-        status: "accepted",
-      }),
+      // An accepted friendship is stored as TWO rows, one from each side, so only
+      // this user's own rows count. Matching either side reported double.
+      Friendship.countDocuments({ user: userId, status: "accepted" }),
       Shard.countDocuments({ owner: userId }),
       Shard.countDocuments({ owner: userId, status: "completed" }),
       // tasksCompleted: sum of completed, non-deleted tasks across those shards
