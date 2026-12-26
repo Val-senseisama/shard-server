@@ -219,6 +219,11 @@ describe("reminders that name a task", () => {
     expect(msg.category).toBe("task_reminder");
   });
 
+  it("keeps a huge title from making the push too big to send", () => {
+    const msg = digest.build(ctx({ tasksDueToday: 1, nextTask: { ...task, title: "x".repeat(9000) } }))!;
+    expect(JSON.stringify(msg).length).toBeLessThan(1000);
+  });
+
   it("picks the shortest task, and the first when no length is known", () => {
     const long = { ...task, taskIndex: 0, minutes: 40 };
     const unknown = { ...task, taskIndex: 1, minutes: undefined };

@@ -92,6 +92,27 @@ const field = (value: string | undefined, fallback: string): string =>
 const subjectOr = (parts: { when: string | undefined; then: string; else: string }): string =>
   parts.when && parts.when.trim() ? parts.then : parts.else;
 
+const escapeHtml = (text: string): string =>
+  text.replace(
+    /[&<>"']/g,
+    (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!
+  );
+
+/**
+ * Names, titles and messages are written by users, some of them by other users.
+ * The body gets them escaped; the subject is plain text, so it gets them as
+ * they are, on one line.
+ */
+export function renderEmail(type: string, recipientName: string, data: TemplateData) {
+  const safe = Object.fromEntries(
+    Object.entries(data).map(([key, value]) => [key, value == null ? value : escapeHtml(String(value))])
+  ) as TemplateData;
+  return {
+    subject: buildTemplate(type, recipientName, data).subject.replace(/[\r\n]+/g, " "),
+    html: buildTemplate(type, escapeHtml(recipientName), safe).html,
+  };
+}
+
 function buildTemplate(
   type: string,
   recipientName: string,
@@ -202,7 +223,7 @@ export async function sendEmailToUser(
     if (isQuietHours(preferences, (user as any).timezone)) return;
 
     const recipientName = (user as any).username || "there";
-    const { subject, html } = buildTemplate(type, recipientName, data);
+    const { subject, html } = renderEmail(type, recipientName, data);
 
     const { error } = await resend.emails.send({
       from: FROM,

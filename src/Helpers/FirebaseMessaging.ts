@@ -337,11 +337,13 @@ const deliver = async (message: admin.messaging.MulticastMessage): Promise<boole
  *
  * Everything else — unavailable, internal, quota, timeouts — is transient and
  * the token must be kept.
+ *
+ * That includes `invalid-argument`: FCM also answers it for a message that is
+ * malformed or too big, and one bad message must not unregister a live phone.
  */
 const isPermanentTokenFailure = (code?: string): boolean =>
   code === 'messaging/registration-token-not-registered' ||
-  code === 'messaging/invalid-registration-token' ||
-  code === 'messaging/invalid-argument';
+  code === 'messaging/invalid-registration-token';
 
 /**
  * Remove permanently dead tokens from database

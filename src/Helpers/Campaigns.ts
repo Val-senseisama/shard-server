@@ -41,6 +41,12 @@ export interface NextTask {
 export const TASK_BUTTONS = "task_reminder";
 
 /**
+ * A push over 4 KB is refused whole, and titles have no length limit. The app
+ * only checks that its task starts with this.
+ */
+const linkTitle = (title: string) => [...title].slice(0, 100).join("");
+
+/**
  * What the app needs to open one task. `screen` stays for older installs, which
  * don't know the reminder screen and would land on an error page.
  */
@@ -49,7 +55,7 @@ export const taskLink = (task: NextTask): Record<string, string> => ({
   shardId: task.shardId,
   miniGoalId: task.miniGoalId,
   taskIndex: String(task.taskIndex),
-  taskTitle: task.title,
+  taskTitle: linkTitle(task.title),
 });
 
 /** The shortest of today's tasks: the easiest one to say yes to. */
