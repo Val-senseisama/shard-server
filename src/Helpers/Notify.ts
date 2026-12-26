@@ -21,7 +21,7 @@ import { User } from "../models/User.js";
 import { logError } from "./Helpers.js";
 import { logEvent } from "./Telemetry.js";
 import { cacheInvalidate } from "./Cache.js";
-import { sendNotificationToTokens, channelForType, getUnreadBadgeCount } from "./FirebaseMessaging.js";
+import { sendNotificationToTokens, sendButtonNotification, channelForType, getUnreadBadgeCount } from "./FirebaseMessaging.js";
 import { sendEmailToUser } from "./ResendEmail.js";
 import { dateKeyInZone, currentTimeInZone, isWithinWindow } from "./Timezone.js";
 import type { RecordActivityResult } from "./Streak.js";
@@ -55,6 +55,7 @@ export type NotifyKind =
   | "quest_overdue"
   | "tasks_missed"
   | "streak_at_risk"
+  | "evening_checkin"
   | "streak_broken"
   | "inactivity_nudge"
   | "activation_nudge"
@@ -64,7 +65,7 @@ export type NotifyKind =
   | "course_drift"
   | "shard_update";
 
-export type Priority = "transactional" | "celebratory" | "retention";
+export type Priority = "transactional" | "celebratory" | "retention" | "followup";
 
 type PrefKey =
   | "friendRequests"
@@ -104,7 +105,10 @@ const KINDS: Record<NotifyKind, KindSpec> = {
   quest_deadline:      { priority: "retention", prefKey: "questDeadlines" },
   quest_overdue:       { priority: "retention", prefKey: "questDeadlines" },
   tasks_missed:        { priority: "retention", prefKey: "questDeadlines" },
-  streak_at_risk:      { priority: "retention", prefKey: "questDeadlines" },
+  // Followup, not retention: these are the evening's one message, and under a
+  // shared cap of one a day the morning reminder always used up the slot first.
+  streak_at_risk:      { priority: "followup", prefKey: "questDeadlines" },
+  evening_checkin:     { priority: "followup", prefKey: "questDeadlines" },
   streak_broken:       { priority: "retention", prefKey: "questDeadlines" },
   inactivity_nudge:    { priority: "retention", prefKey: "questDeadlines" },
   activation_nudge:    { priority: "retention", prefKey: "questDeadlines" },
@@ -128,6 +132,7 @@ export const DAILY_BUDGET: Record<Priority, number> = {
   transactional: Infinity,
   celebratory: 3,
   retention: 1,
+  followup: 1,
 };
 
 export interface NotifyInput {
@@ -158,6 +163,8 @@ export interface NotifyInput {
    * newer push makes an older one redundant (chat, per-shard updates).
    */
   collapseKey?: string;
+  /** Which set of buttons to show, on installs that can show them. */
+  category?: string;
 }
 
 export interface NotifyResult {
@@ -313,28 +320,35 @@ export async function notify(input: NotifyInput): Promise<NotifyResult> {
     }
 
     // ── Push ──
-    const tokens = ((user as any).pushTokens ?? [])
-      .map((t: any) => t.token)
-      .filter(Boolean);
+    const devices: { token: string; buttons?: boolean }[] = (
+      (user as any).pushTokens ?? []
+    ).filter((t: any) => t.token);
+    const tokens = devices.map((d) => d.token);
 
     let delivered = false;
     if (tokens.length > 0 && shouldPushNow) {
-      delivered = await sendNotificationToTokens(
-        [...new Set<string>(tokens)],
-        {
-          title: input.title ?? "Shard",
-          body: input.body,
-          data: {
-            ...(input.data ?? {}),
-            ...(input.shardId ? { shardId: input.shardId } : {}),
-            kind: input.kind,
-            notificationId: row._id.toString(),
-          },
+      const payload = {
+        title: input.title ?? "Shard",
+        body: input.body,
+        data: {
+          ...(input.data ?? {}),
+          ...(input.shardId ? { shardId: input.shardId } : {}),
+          kind: input.kind,
+          notificationId: row._id.toString(),
         },
-        channelForType(type),
-        await getUnreadBadgeCount(input.userId),
-        input.collapseKey
+      };
+      const badge = await getUnreadBadgeCount(input.userId);
+      const withButtons = new Set(
+        input.category ? devices.filter((d) => d.buttons).map((d) => d.token) : []
       );
+      const plain = [...new Set(tokens)].filter((token) => !withButtons.has(token));
+      const results = await Promise.all([
+        plain.length > 0 &&
+          sendNotificationToTokens(plain, payload, channelForType(type), badge, input.collapseKey),
+        withButtons.size > 0 &&
+          sendButtonNotification([...withButtons], payload, channelForType(type), input.category!, badge),
+      ]);
+      delivered = results.some(Boolean);
     }
 
     // ── Email (opt-in only; templates get real data now) ──

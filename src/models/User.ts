@@ -119,6 +119,8 @@ export interface IUser extends Document {
     token: string;
     platform: 'ios' | 'android' | 'web';
     deviceId?: string;
+    /** This install can show reminder buttons. Older ones can't. */
+    buttons?: boolean;
     registeredAt: Date;
     lastUsed: Date;
   }[];
@@ -366,6 +368,7 @@ const UserSchema: Schema<IUser> = new Schema(
           required: true
         },
         deviceId: String,
+        buttons: Boolean,
         registeredAt: {
           type: Date,
           default: Date.now

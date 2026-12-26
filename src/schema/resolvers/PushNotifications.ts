@@ -9,7 +9,7 @@ import { sendNotificationToUser } from "../../Helpers/FirebaseMessaging.js";
 export default {
   Mutation: {
     // Register push token
-    async registerPushToken(_, { token, platform, deviceId }, context) {
+    async registerPushToken(_, { token, platform, deviceId, buttons }, context) {
       if (!context.id) ThrowError("Please login to continue.");
 
       console.log(`📱 Registering push token for user ${context.id}: ${token.substring(0, 10)}...`);
@@ -49,6 +49,7 @@ export default {
         user.pushTokens[existingTokenIndex].lastUsed = new Date();
         user.pushTokens[existingTokenIndex].platform = platform;
         if (deviceId) user.pushTokens[existingTokenIndex].deviceId = deviceId;
+        user.pushTokens[existingTokenIndex].buttons = !!buttons;
       } else {
         // Add new token
         if (!user.pushTokens) user.pushTokens = [];
@@ -56,6 +57,7 @@ export default {
           token,
           platform,
           deviceId,
+          buttons: !!buttons,
           registeredAt: new Date(),
           lastUsed: new Date(),
         });

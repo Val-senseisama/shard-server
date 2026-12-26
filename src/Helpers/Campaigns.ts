@@ -29,6 +29,36 @@ const DAY = 86_400_000;
 /** 0 = Sunday, for a local `YYYY-MM-DD`. */
 const weekdayOf = (dayKey: string) => new Date(`${dayKey}T00:00:00Z`).getUTCDay();
 
+export interface NextTask {
+  shardId: string;
+  miniGoalId: string;
+  taskIndex: number;
+  title: string;
+  minutes?: number;
+}
+
+/** Buttons the app draws under a reminder that names a task. */
+export const TASK_BUTTONS = "task_reminder";
+
+/**
+ * What the app needs to open one task. `screen` stays for older installs, which
+ * don't know the reminder screen and would land on an error page.
+ */
+export const taskLink = (task: NextTask): Record<string, string> => ({
+  screen: "/schedule",
+  shardId: task.shardId,
+  miniGoalId: task.miniGoalId,
+  taskIndex: String(task.taskIndex),
+  taskTitle: task.title,
+});
+
+/** The shortest of today's tasks: the easiest one to say yes to. */
+export const pickNextTask = (tasks: NextTask[]): NextTask | undefined =>
+  tasks.reduce<NextTask | undefined>(
+    (best, t) => (!best || (t.minutes ?? Infinity) < (best.minutes ?? Infinity) ? t : best),
+    undefined
+  );
+
 export interface CampaignContext {
   userId: string;
   timezone?: string;
@@ -42,6 +72,8 @@ export interface CampaignContext {
   openShardCount: number;
   /** Live, incomplete tasks due today in the user's zone. */
   tasksDueToday: number;
+  /** The one to name in a reminder: today's shortest, or the first if none has a length. */
+  nextTask?: NextTask;
   /** Live, incomplete tasks whose due date has passed. */
   tasksOverdue: number;
   streak: ReturnType<typeof snapshotOf>;
@@ -63,6 +95,8 @@ export interface CampaignMessage {
   title: string;
   body: string;
   data?: Record<string, string>;
+  /** Which buttons to show, where the install can. */
+  category?: string;
   /** Overrides the default per-local-day dedupe. */
   dedupeKey?: string;
 }
@@ -191,7 +225,7 @@ export const CAMPAIGNS: Campaign[] = [
   {
     id: "daily_digest",
     match: (ctx) => ctx.tasksDueToday > 0,
-    build: (ctx) => ({
+    build: (ctx) => ctx.nextTask ? namedDigest(ctx, ctx.nextTask) : ({
       kind: "daily_digest",
       title: `${ctx.tasksDueToday} task${ctx.tasksDueToday > 1 ? "s" : ""} today`,
       body:
@@ -241,6 +275,56 @@ export const CAMPAIGNS: Campaign[] = [
 ];
 
 /**
+ * A count is easy to swipe away. One named task and a small first step is a
+ * question the reader can say yes to.
+ */
+function namedDigest(ctx: CampaignContext, task: NextTask): CampaignMessage {
+  const others = ctx.tasksDueToday - 1;
+  return {
+    kind: "daily_digest",
+    title: trimTo(task.title, 60),
+    body: [
+      task.minutes && task.minutes > 5 ? `About ${task.minutes} minutes. Just do the first 5.` : "Just do 5 minutes.",
+      ctx.streak.current > 0 ? `Finish it to keep your ${ctx.streak.current}-day streak.` : "",
+      others > 0 ? `${others} more today.` : "",
+    ].filter(Boolean).join(" "),
+    data: taskLink(task),
+    category: TASK_BUTTONS,
+  };
+}
+
+/**
+ * The evening's one message, for someone who has done nothing today.
+ *
+ * Stops after two days away: by then the reminders aren't working, and the
+ * dormant campaign takes over at a week.
+ */
+export function eveningMessage(ctx: CampaignContext): CampaignMessage | null {
+  const task = ctx.nextTask;
+  // `atRiskToday` is also true with no streak at all.
+  if (ctx.streak.current > 0 && ctx.streak.atRiskToday) {
+    const freezes = ctx.streak.freezesAvailable;
+    return {
+      kind: "streak_at_risk",
+      title: `🔥 ${ctx.streak.current}-day streak at risk`,
+      body:
+        "Your streak ends at midnight. One task keeps it alive." +
+        (freezes > 0 ? ` You have ${freezes} streak freeze${freezes > 1 ? "s" : ""} if you need one.` : ""),
+      data: task ? taskLink(task) : { screen: "/schedule" },
+      category: task ? TASK_BUTTONS : undefined,
+    };
+  }
+  if (!task || ctx.streak.lastDayKey === ctx.dayKey || ctx.daysSinceActive > 2) return null;
+  return {
+    kind: "evening_checkin",
+    title: "Got 5 minutes?",
+    body: `"${trimTo(task.title, 60)}" isn't done yet. Start it, or move it to tomorrow.`,
+    data: taskLink(task),
+    category: TASK_BUTTONS,
+  };
+}
+
+/**
  * Assemble the context one campaign evaluation needs.
  *
  * One pass over the user's shards and mini-goals, so the runner costs a bounded
@@ -278,19 +362,32 @@ export async function buildContext(user: any): Promise<CampaignContext> {
   // Task counts, bucketed against the USER's day — not the server's.
   let tasksDueToday = 0;
   let tasksOverdue = 0;
+  const today: NextTask[] = [];
   if (shards.length > 0) {
     const miniGoals = await MiniGoal.find({
       shardId: { $in: shards.map((s: any) => s._id) },
       completed: false,
     })
-      .select("tasks")
+      .select("shardId tasks")
       .lean();
 
     for (const mg of miniGoals as any[]) {
-      for (const t of mg.tasks ?? []) {
+      for (const [taskIndex, t] of (mg.tasks ?? []).entries()) {
         if (t.completed || t.deleted || !t.dueDate) continue;
         const key = dateKeyInZone(new Date(t.dueDate), timezone);
-        if (key === dayKey) tasksDueToday++;
+        if (key === dayKey) {
+          tasksDueToday++;
+          // Someone else's task is not a reminder to send this person.
+          if (!t.assignedTo || String(t.assignedTo) === userId) {
+            today.push({
+              shardId: mg.shardId.toString(),
+              miniGoalId: mg._id.toString(),
+              taskIndex,
+              title: t.title,
+              minutes: t.estimatedSeconds ? Math.max(1, Math.round(t.estimatedSeconds / 60)) : undefined,
+            });
+          }
+        }
         else if (key < dayKey) tasksOverdue++;
       }
     }
@@ -308,6 +405,7 @@ export async function buildContext(user: any): Promise<CampaignContext> {
       : Math.floor((now - createdAt.getTime()) / DAY),
     openShardCount: shards.length,
     tasksDueToday,
+    nextTask: pickNextTask(today),
     tasksOverdue,
     streak: snapshotOf(user),
     previousStreak: user.previousStreak ?? 0,
@@ -345,6 +443,7 @@ export async function runCampaignsForUser(user: any): Promise<string | null> {
         title: message.title,
         body: message.body,
         data: message.data,
+        category: message.category,
         dedupeKey: message.dedupeKey,
         emailData: { shardTitle: ctx.focusShard?.title },
       });

@@ -16,6 +16,9 @@ export interface NotificationPreferencesDocument extends Document {
   quietHoursStart: string; // e.g., "22:00"
   quietHoursEnd: string;   // e.g., "08:00"
   
+  /** Local hour (5–20) for the one daily reminder. Unset means 08:00. */
+  reminderHour?: number | null;
+
   // Delivery preferences
   pushEnabled: boolean;
   emailEnabled: boolean;
@@ -39,6 +42,8 @@ const NotificationPreferencesSchema = new Schema<NotificationPreferencesDocument
     quietHoursStart: { type: String, default: "22:00" },
     quietHoursEnd: { type: String, default: "08:00" },
     
+    reminderHour: { type: Number, default: null },
+
     pushEnabled: { type: Boolean, default: true },
     emailEnabled: { type: Boolean, default: false },
   },

@@ -5,6 +5,7 @@ import {
 } from "../../Helpers/Helpers.js";
 import Notification from "../../models/Notifications.js";
 import NotificationPreference from "../../models/NotificationPreferences.js";
+import { isReminderHour } from "../../Helpers/Reminders.js";
 import { cache, cacheKeys, cacheInvalidate } from "../../Helpers/Cache.js";
 import { epochMillis } from "../../Helpers/DateHelper.js";
 
@@ -116,6 +117,10 @@ export default {
     async updateNotificationPreferences(_, { input }, context) {
       if (!context.id) ThrowError("Please login to continue.");
 
+      if (input.reminderHour != null && !isReminderHour(input.reminderHour)) {
+        ThrowError("Pick a reminder time between 5am and 8pm.");
+      }
+
       const [error, preferences] = await catchError(
         NotificationPreference.findOneAndUpdate(
           { userId: context.id },
@@ -150,6 +155,7 @@ export default {
           quietHoursEnd: preferences.quietHoursEnd,
           pushEnabled: preferences.pushEnabled,
           emailEnabled: preferences.emailEnabled,
+          reminderHour: preferences.reminderHour ?? null,
         },
       };
     },
@@ -303,6 +309,7 @@ export default {
               quietHoursEnd: "08:00",
               pushEnabled: true,
               emailEnabled: false,
+              reminderHour: null,
             };
           }
 
@@ -325,6 +332,7 @@ export default {
           quietHoursEnd: preferences.quietHoursEnd,
           pushEnabled: preferences.pushEnabled,
           emailEnabled: preferences.emailEnabled,
+          reminderHour: preferences.reminderHour ?? null,
         },
       };
     },

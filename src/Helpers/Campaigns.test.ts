@@ -5,7 +5,8 @@ vi.mock("../models/Shard.js", () => ({ default: { find: vi.fn() } }));
 vi.mock("../models/MiniGoal.js", () => ({ default: { find: vi.fn() } }));
 vi.mock("./Notify.js", () => ({ notify: vi.fn(async () => ({ recorded: true })) }));
 
-import { CAMPAIGNS, type CampaignContext } from "./Campaigns.js";
+import { CAMPAIGNS, eveningMessage, pickNextTask, type CampaignContext } from "./Campaigns.js";
+import { isReminderHour, isTheirHour, remindedThisEvening } from "./Reminders.js";
 import { REPAIR_WINDOW_DAYS } from "./Streak.js";
 
 const DAY = 86_400_000;
@@ -202,5 +203,63 @@ describe("campaign copy", () => {
       if (!msg) continue;
       expect(msg.data?.screen, `${campaign.id} has no deep link`).toBeTruthy();
     }
+  });
+});
+
+describe("reminders that name a task", () => {
+  const task = { shardId: "s1", miniGoalId: "m1", taskIndex: 2, title: "Structs", minutes: 12 };
+  const digest = CAMPAIGNS.find((x) => x.id === "daily_digest")!;
+  const idle = { ...ctx().streak, current: 0, lastDayKey: "2026-07-26" };
+
+  it("names the task, asks for 5 minutes and carries what the buttons need", () => {
+    const msg = digest.build(ctx({ tasksDueToday: 3, nextTask: task, streak: idle }))!;
+    expect(msg.title).toBe("Structs");
+    expect(msg.body).toBe("About 12 minutes. Just do the first 5. 2 more today.");
+    expect(msg.data).toMatchObject({ screen: "/schedule", miniGoalId: "m1", taskIndex: "2" });
+    expect(msg.category).toBe("task_reminder");
+  });
+
+  it("picks the shortest task, and the first when no length is known", () => {
+    const long = { ...task, taskIndex: 0, minutes: 40 };
+    const unknown = { ...task, taskIndex: 1, minutes: undefined };
+    expect(pickNextTask([long, unknown, task])).toBe(task);
+    expect(pickNextTask([unknown, { ...unknown, taskIndex: 5 }])).toBe(unknown);
+    expect(pickNextTask([])).toBeUndefined();
+  });
+
+  it("asks again in the evening only when nothing was done", () => {
+    const c = ctx({ tasksDueToday: 1, nextTask: task, streak: idle });
+    expect(eveningMessage(c)?.kind).toBe("evening_checkin");
+    expect(eveningMessage({ ...c, streak: { ...idle, lastDayKey: c.dayKey } })).toBeNull();
+    expect(eveningMessage({ ...c, nextTask: undefined })).toBeNull();
+    expect(eveningMessage({ ...c, daysSinceActive: 3 })).toBeNull();
+  });
+
+  it("puts a streak that ends tonight first", () => {
+    const c = ctx({ nextTask: task, streak: { ...ctx().streak, atRiskToday: true } });
+    expect(eveningMessage(c)?.kind).toBe("streak_at_risk");
+    const none = { ...idle, atRiskToday: true };
+    expect(eveningMessage({ ...c, streak: none })?.kind).toBe("evening_checkin");
+  });
+});
+
+describe("reminder time", () => {
+  it("uses the picked hour, and 8am without one", () => {
+    expect(isTheirHour(18, 18)).toBe(true);
+    expect(isTheirHour(8, 18)).toBe(false);
+    expect(isTheirHour(8, null)).toBe(true);
+    expect(isTheirHour(8, undefined)).toBe(true);
+  });
+
+  it("rejects hours outside 5 to 20", () => {
+    expect([4, 21, 8.5, "9", null].some(isReminderHour)).toBe(false);
+    expect([5, 20].every(isReminderHour)).toBe(true);
+  });
+
+  it("doesn't ask twice in one evening", () => {
+    expect(remindedThisEvening(18, true)).toBe(true);
+    expect(remindedThisEvening(18, false)).toBe(false);
+    expect(remindedThisEvening(8, true)).toBe(false);
+    expect(remindedThisEvening(null, true)).toBe(false);
   });
 });

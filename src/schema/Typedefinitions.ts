@@ -279,7 +279,7 @@ export default `#graphql
     deleteNotification(notificationId: ID!): MessageResponse!
     
     # Push Notification mutations
-    registerPushToken(token: String!, platform: String!, deviceId: String): MessageResponse!
+    registerPushToken(token: String!, platform: String!, deviceId: String, buttons: Boolean): MessageResponse!
     unregisterPushToken(token: String!): MessageResponse!
     sendTestNotification: MessageResponse!
     
@@ -1502,6 +1502,7 @@ export default `#graphql
     quietHoursEnd: String
     pushEnabled: Boolean
     emailEnabled: Boolean
+    reminderHour: Int
   }
 
   type NotificationPreferenceData {
@@ -1516,6 +1517,7 @@ export default `#graphql
     quietHoursEnd: String!
     pushEnabled: Boolean!
     emailEnabled: Boolean!
+    reminderHour: Int
   }
 
   type NotificationPreferencesResponse {

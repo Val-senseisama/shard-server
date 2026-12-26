@@ -8,7 +8,7 @@ export interface NotificationDocument extends Document {
   type: string;                 // notification type (friend_request, shard_invite, etc.)
   /** The NotifyKind that produced this — finer-grained than `type`. */
   kind?: string;
-  /** transactional | celebratory | retention — what the daily budget counts. */
+  /** transactional | celebratory | retention | followup — what the daily budget counts. */
   priority?: string;
   /** `YYYY-MM-DD` in the user's own timezone; the budget window. */
   dayKey?: string;
@@ -31,7 +31,7 @@ const NotificationSchema = new Schema<NotificationDocument>(
     message: { type: String, required: true },
     type: { type: String, default: "" },
     kind: { type: String },
-    priority: { type: String, enum: ["transactional", "celebratory", "retention"] },
+    priority: { type: String, enum: ["transactional", "celebratory", "retention", "followup"] },
     dayKey: { type: String },
     dedupeKey: { type: String },
     data: { type: Schema.Types.Mixed },

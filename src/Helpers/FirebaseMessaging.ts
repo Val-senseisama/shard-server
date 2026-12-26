@@ -257,6 +257,58 @@ export const sendNotificationToTokens = async (
       tokens: tokens,
     };
 
+    return await deliver(message);
+  } catch (error) {
+    logError('sendNotificationToTokens', error);
+    return false;
+  }
+};
+
+/**
+ * An Android push with buttons.
+ *
+ * Android draws anything with a `notification` block itself while the app is
+ * closed, and never shows buttons on it. So this one carries only data, in the
+ * shape expo-notifications reads: `message` is the text, and `body` is the
+ * tap payload as JSON.
+ */
+export const buttonMessage = (
+  tokens: string[],
+  notification: { title: string; body: string; data?: Record<string, string> },
+  channelId: string,
+  categoryId: string,
+  badge?: number
+) => ({
+  data: {
+    title: notification.title,
+    message: notification.body,
+    body: JSON.stringify(notification.data ?? {}),
+    channelId,
+    categoryId,
+    ...(badge != null ? { badge: String(badge) } : {}),
+  },
+  // Normal priority can wait hours on a sleeping phone, and a reminder is only
+  // worth something at its time.
+  android: { priority: 'high' as const, ttl: 4 * 3600 * 1000 },
+  tokens,
+});
+
+export const sendButtonNotification = async (
+  ...args: Parameters<typeof buttonMessage>
+): Promise<boolean> => {
+  if (!isInitialized) initializeFirebase();
+  if (!isInitialized || args[0].length === 0) return false;
+  try {
+    return await deliver(buttonMessage(...args));
+  } catch (error) {
+    logError('sendButtonNotification', error);
+    return false;
+  }
+};
+
+/** Send, and forget any token FCM says is permanently dead. */
+const deliver = async (message: admin.messaging.MulticastMessage): Promise<boolean> => {
+    const { tokens } = message;
     const response = await admin.messaging().sendEachForMulticast(message);
 
     if (response.failureCount > 0) {
@@ -278,10 +330,6 @@ export const sendNotificationToTokens = async (
     }
 
     return response.successCount > 0;
-  } catch (error) {
-    logError('sendNotificationToTokens', error);
-    return false;
-  }
 };
 
 /**

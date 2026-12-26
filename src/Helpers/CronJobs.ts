@@ -12,7 +12,8 @@ import { FREE_MONTHLY_CREDITS } from './Entitlements.js';
 import { notify, notifyMany } from './Notify.js';
 import { localHour, dateKeyInZone, DEFAULT_TIME_ZONE } from './Timezone.js';
 import { rollOverStreaks, snapshotOf, grantFreezeTokens, MAX_FREEZE_TOKENS } from './Streak.js';
-import { runCampaignsForUser, CAMPAIGN_USER_FIELDS } from './Campaigns.js';
+import { buildContext, eveningMessage, runCampaignsForUser, CAMPAIGN_USER_FIELDS } from './Campaigns.js';
+import { DEFAULT_REMINDER_HOUR, isTheirHour, remindedThisEvening } from './Reminders.js';
 import { markOverdueTasks, sweepShardLifecycle } from './ShardLifecycle.js';
 import { sendPartnerAlerts } from './PartnerAlerts.js';
 import {
@@ -38,9 +39,8 @@ import {
  * already written this way; everything else has been converted to match. The
  * remaining fixed-UTC jobs are the ones no user sees (purges, refills).
  */
-const LOCAL_MORNING_HOUR = 8;   // digests, campaigns, deadline warnings
 const LOCAL_PARTNER_HOUR = 18;  // when a friend is free to send a message
-const LOCAL_EVENING_HOUR = 20;  // last chance to save a streak
+const LOCAL_EVENING_HOUR = 20;  // last chance to start or move today's task
 const LOCAL_ROLLOVER_HOUR = 1;  // just after the user's midnight
 
 /**
@@ -206,7 +206,7 @@ function usersInZones(zones: string[]) {
 // ─── Handlers ─────────────────────────────────────────────────────────────────
 
 /**
- * The user-facing morning pass, at 08:00 in each user's own timezone.
+ * The daily reminder, at the time each person picked, or 08:00 in their timezone.
  *
  * Everything that used to be four separate UTC crons — daily task reminders,
  * deadline warnings, overdue alerts, the inactivity coach — is now one
@@ -214,16 +214,33 @@ function usersInZones(zones: string[]) {
  * each job independently decided to send, so four jobs meant up to four pushes
  * (times N shards) inside one hour.
  */
-async function runLocalMorning() {
-  const zones = await timezonesAtLocalHour(LOCAL_MORNING_HOUR);
-  if (zones.length === 0) return;
-
-  const users = await User.find({
-    ...usersInZones(zones),
-    isActive: true,
-  })
-    .select(CAMPAIGN_USER_FIELDS)
+export async function runLocalMorning() {
+  // The few who picked their own time, looked up by hand; everyone else by zone.
+  const picked = await NotificationPreference.find({ reminderHour: { $type: 'number' } })
+    .select('userId reminderHour')
     .lean();
+  const hourOf = new Map(picked.map((p) => [p.userId.toString(), p.reminderHour]));
+  const pickedIds = picked.map((p) => p.userId);
+
+  const zones = await timezonesAtLocalHour(DEFAULT_REMINDER_HOUR);
+  const [byZone, byChoice] = await Promise.all([
+    zones.length === 0
+      ? []
+      : User.find({ ...usersInZones(zones), isActive: true, _id: { $nin: pickedIds } })
+          .select(CAMPAIGN_USER_FIELDS)
+          .lean(),
+    pickedIds.length === 0
+      ? []
+      : User.find({ _id: { $in: pickedIds }, isActive: true })
+          .select(CAMPAIGN_USER_FIELDS)
+          .lean(),
+  ]);
+  const users = [
+    ...byZone,
+    ...byChoice.filter((u: any) =>
+      isTheirHour(localHour(u.timezone || DEFAULT_TIME_ZONE), hourOf.get(u._id.toString()))
+    ),
+  ];
 
   if (users.length === 0) return;
 
@@ -238,49 +255,62 @@ async function runLocalMorning() {
   const sent = fired.filter(Boolean).length;
 
   console.log(
-    `☀️  [Scheduler] Local morning (${zones.length} zone(s), ${users.length} user(s)): ` +
+    `☀️  [Scheduler] Daily reminder (${users.length} user(s)): ` +
       `${sent} sent ${JSON.stringify(byCampaign)}`
   );
 }
 
 /**
- * Evening streak save, at 20:00 in each user's own timezone.
+ * The evening check, at 20:00 in each user's own timezone.
  *
- * The preventive half of streak retention and the higher-leverage one: a nudge
- * while the streak can still be saved beats a condolence message after it's gone.
+ * One message for someone who has done nothing today: the streak they can still
+ * save, or the task they can still start or move. A reminder that is only ever
+ * swiped away costs nothing to ignore, and this is the second and last ask.
  */
-async function runLocalEvening() {
+export async function runLocalEvening() {
   const zones = await timezonesAtLocalHour(LOCAL_EVENING_HOUR);
   if (zones.length === 0) return;
 
-  const candidates = await User.find({
+  const users = await User.find({
     ...usersInZones(zones),
     isActive: true,
-    currentStreak: { $gt: 0 },
+    $and: [
+      {
+        $or: [
+          { currentStreak: { $gt: 0 } },
+          { lastActive: { $gte: new Date(Date.now() - 3 * 86_400_000) } },
+        ],
+      },
+    ],
   })
-    .select('timezone currentStreak longestStreak previousStreak lastStreakDayKey streakFreezeTokens')
+    .select(CAMPAIGN_USER_FIELDS)
     .lean();
 
-  const atRisk = candidates.filter((u) => snapshotOf(u as any).atRiskToday);
+  const results = await mapWithConcurrency(users, JOB_CONCURRENCY, async (user) => {
+    try {
+      const ctx = await buildContext(user);
+      const message = eveningMessage(ctx);
+      if (!message) return false;
 
-  const results = await mapWithConcurrency(atRisk, JOB_CONCURRENCY, async (user) => {
-    const snapshot = snapshotOf(user as any);
-    const freezeNote =
-      snapshot.freezesAvailable > 0
-        ? ` You have ${snapshot.freezesAvailable} streak freeze${snapshot.freezesAvailable > 1 ? 's' : ''} if you need one.`
-        : '';
+      const prefs = await NotificationPreference.findOne({ userId: ctx.userId })
+        .select('reminderHour')
+        .lean();
+      const sentToday = await Notification.exists({
+        userId: ctx.userId,
+        priority: 'retention',
+        dayKey: ctx.dayKey,
+      });
+      if (remindedThisEvening(prefs?.reminderHour, !!sentToday)) return false;
 
-    return notify({
-      userId: (user as any)._id.toString(),
-      kind: 'streak_at_risk',
-      title: `🔥 ${snapshot.current}-day streak at risk`,
-      body: `Your streak ends at midnight. One task keeps it alive.${freezeNote}`,
-      data: { screen: '/schedule' },
-    });
+      return (await notify({ userId: ctx.userId, ...message })).recorded;
+    } catch (error) {
+      logError('scheduler:localEvening', error);
+      return false;
+    }
   });
-  const sent = results.filter((r) => r.recorded).length;
+  const sent = results.filter(Boolean).length;
 
-  if (sent > 0) console.log(`🌙 [Scheduler] Evening streak nudge sent to ${sent} user(s)`);
+  if (sent > 0) console.log(`🌙 [Scheduler] Evening check sent to ${sent} user(s)`);
 }
 
 /**
