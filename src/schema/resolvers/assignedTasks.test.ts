@@ -209,3 +209,21 @@ describe("getMyAssignedTasks", () => {
     ).rejects.toThrow();
   });
 });
+
+describe("who a goal's tasks belong to", () => {
+  it("asks for goals the caller owns or works on, not ones they only follow", async () => {
+    vi.mocked(MiniGoal.find).mockReturnValue(chain([]));
+    await ShardResolvers.Query.getMySchedule({}, {}, { id: ME });
+    expect((vi.mocked(Shard.find).mock.calls[0] as any)[0].$or).toEqual([
+      { owner: ME },
+      { participants: { $elemMatch: { user: ME, role: "collaborator" } } },
+    ]);
+  });
+
+  it("refuses a role that alerts would never look for", async () => {
+    const add = (ShardResolvers.Mutation as any).addShardParticipant;
+    const res = await add({}, { shardId: "s1", userId: OTHER, role: "accountability" }, { id: ME });
+    expect(res.success).toBe(false);
+    expect(Shard.findById).not.toHaveBeenCalled();
+  });
+});

@@ -1053,6 +1053,11 @@ export default {
     // Add participant to Shard
     async addShardParticipant(_, { shardId, userId, role }, context) {
       if (!context.id) ThrowError("Please login to continue.");
+      // The update below skips the model's checks, and a partner saved under any
+      // other name is silently never told anything.
+      if (!["collaborator", "accountability_partner"].includes(role)) {
+        return { success: false, message: "Unknown role." };
+      }
 
       const [shardError, shard] = await catchError(
         Shard.findById(shardId).lean()
@@ -1100,7 +1105,7 @@ export default {
         ...shard.participants,
         {
           user: userId,
-          role: role || "collaborator",
+          role,
         },
       ];
 
@@ -2657,7 +2662,10 @@ export default {
           Shard.find({
             $or: [
               { owner: context.id },
-              { 'participants.user': context.id }
+              // Work this person can do. An accountability partner follows a goal
+              // but may not finish its tasks, so they were offered a friend's work
+              // and refused when they tapped it.
+              { participants: { $elemMatch: { user: context.id, role: 'collaborator' } } }
             ],
             // Every open state, not just 'active'. A shard that the lifecycle
             // sweep marked at_risk or stalled is exactly the one whose tasks the
